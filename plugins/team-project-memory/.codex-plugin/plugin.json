@@ -1,5 +1,5 @@
 {
-  "name": "voice-to-project-memory",
+  "name": "team-project-memory",
   "version": "0.2.0",
   "description": "Voice-to-project-memory for AI builders. Capture a spoken thought, turn it into structured project context, and let AI coding agents retrieve or act on it later.",
   "author": {
@@ -35,7 +35,7 @@
   ],
   "skills": "./skills/",
   "interface": {
-    "displayName": "Team Project Memory",
+    "displayName": "Voice-to-Project Memory",
     "shortDescription": "Route project-context work efficiently",
     "longDescription": "Voice-to-project-memory for AI builders. Small routed skills that search prior project context, capture verified learnings, and maintain a conflict-safe git memory store. Text capture/storage and MCP are available now; audio upload/storage, transcription, and mobile UI are future client work.",
     "developerName": "meharajM",
