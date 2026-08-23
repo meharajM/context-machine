@@ -6,6 +6,8 @@ Primary content commit: `74bd64f4f79b25525e1940f258c1a35f1f5a948f`
 
 Follow-up fix commit: `24148753af5746bd6cabc5d98b60fcb3e3f6649b`
 
+Compatibility fix commit: `52b1ef6b0ee4e6e59cbfd6f3f0b669db84c94fe6`
+
 ## Summary
 
 Reframed the public copy so the repository consistently reads as a voice-to-project-memory product for AI builders, while keeping the current implementation boundary explicit.
@@ -75,6 +77,17 @@ No source code was changed, so I did not run the full test suite.
 The reviewer note was addressed by updating only `plugins/team-project-memory/.codex-plugin/plugin.json` so the published plugin metadata now leads with voice-to-project-memory for AI builders and explicitly states audio upload/storage, transcription, and mobile UI are future client work.
 
 Checks for the follow-up fix:
+
+- `python3 scripts/validate-agent-skills.py`
+- `git diff --check`
+
+Both passed.
+
+## Compatibility Fix
+
+The published plugin machine-readable name was restored to `team-project-memory` so existing install commands remain compatible. The human-facing `interface.displayName` now reads `Voice-to-Project Memory`.
+
+Checks for the compatibility fix:
 
 - `python3 scripts/validate-agent-skills.py`
 - `git diff --check`
