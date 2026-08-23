@@ -41,7 +41,6 @@ Skill-facing copy:
 - `skills/team-memory-search/SKILL.md`
 - `skills/team-memory-search/agents/openai.yaml`
 - `skills/team-memory-capture/SKILL.md`
-- `skills/team-memory-capture/agents/openai.yaml`
 - `skills/team-memory-maintenance/SKILL.md`
 - `skills/team-memory-maintenance/agents/openai.yaml`
 
