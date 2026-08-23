@@ -1,6 +1,6 @@
 ---
 name: team-memory-maintenance
-description: Initialize or maintain a git-backed shared project-memory store, including policy, layout, deduplication, contradictions, staleness, retention, and conflict-safe publishing.
+description: Initialize or maintain a git-backed project-context store, including policy, layout, deduplication, contradictions, staleness, retention, and conflict-safe publishing.
 license: MIT
 metadata:
   author: meharajM
@@ -43,7 +43,7 @@ Without a policy, use draft-only.
 - Preserve conflicting findings separately; add `contradicts` links and narrow scope.
 - Use `supersedes` for a better replacement; mark the old entry `stale`.
 - Archive low-value stale entries; search archive only as a last resort.
-- Never move private-repo knowledge into a public or broader memory store without approval.
+- Never move private-repo knowledge into a public or broader context store without approval.
 - Prefer agent-specific branches and reviewable PRs; never auto-merge unless separately authorized.
 
 Use `$team-memory-capture` for entry format and `$team-memory-search` to test retrieval after maintenance.

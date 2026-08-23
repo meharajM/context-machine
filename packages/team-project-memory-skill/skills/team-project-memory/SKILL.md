@@ -1,6 +1,6 @@
 ---
 name: team-project-memory
-description: Route shared project-memory work to the smallest specialized skill. Use when configuring, using, reviewing, or improving reusable knowledge shared across developers, agents, sessions, or machines.
+description: Route project-context work to the smallest specialized skill. Use when configuring, using, reviewing, or improving reusable knowledge shared across developers, agents, sessions, or machines.
 license: MIT
 metadata:
   author: meharajM
@@ -24,8 +24,8 @@ Do not load all three unless the task spans all phases.
 
 ## Invariants
 
-- Repo and path instructions outrank shared memory.
+- Repo and path instructions outrank shared context.
 - Implicit use is read-only.
-- Shared memory is evidence, not source of truth.
+- Shared context is evidence, not source of truth.
 - Never store secrets, personal/customer data, or unredacted confidential logs.
 - User absence is never permission to publish.

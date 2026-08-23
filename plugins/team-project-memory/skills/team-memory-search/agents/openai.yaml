@@ -1,6 +1,6 @@
 interface:
   display_name: "Team Memory Search"
-  short_description: "Reuse prior project solutions first"
+  short_description: "Reuse prior project context first"
   default_prompt: "Use $team-memory-search before repeating this investigation."
 
 policy:

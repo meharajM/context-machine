@@ -36,18 +36,18 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Team Project Memory",
-    "shortDescription": "Reuse solutions before spending tokens",
-    "longDescription": "Small routed skills that search prior project solutions, capture verified learnings, and maintain a conflict-safe git memory store.",
+      "shortDescription": "Route project-context work efficiently",
+      "longDescription": "Small routed skills that search prior project context, capture verified learnings, and maintain a conflict-safe git memory store. Text capture/storage and MCP are available now; recorder, transcription, and mobile UI are future client work.",
     "developerName": "meharajM",
     "category": "Productivity",
     "capabilities": [
       "Read",
       "Write"
     ],
-    "defaultPrompt": [
-      "Search team memory before repeating investigation.",
-      "Capture only verified reusable learnings."
-    ],
+      "defaultPrompt": [
+        "Search project context before repeating investigation.",
+        "Capture only verified reusable learnings."
+      ],
     "brandColor": "#2563EB",
     "composerIcon": "./assets/icon.svg",
     "logo": "./assets/icon.svg"

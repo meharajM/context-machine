@@ -1,7 +1,7 @@
 {
   "name": "@mhrj/contextengine-mcp",
   "version": "0.1.2",
-  "description": "Team Project Memory skill for shared project knowledge graphs across developer teams, AI coding agents, and multi-agent swarms, plus the optional ContextEngine MCP server",
+  "description": "Voice-to-project-memory MCP server and skill pack for turning captured thoughts into structured project context for AI builders",
   "homepage": "https://github.com/meharajM/context-machine#readme",
   "repository": {
     "type": "git",

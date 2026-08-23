@@ -1,6 +1,6 @@
-# Team Project Memory Skills
+# Voice-to-Project Memory Skills
 
-Four token-efficient open Agent Skills for retrieving, capturing, and maintaining reusable project knowledge.
+Four token-efficient open Agent Skills for retrieving, capturing, and maintaining reusable project context.
 
 - `team-project-memory`: routing
 - `team-memory-search`: read-only retrieval
@@ -25,4 +25,4 @@ List discovered skills:
 npx skills add meharajM/context-machine --list
 ```
 
-The skills follow the open Agent Skills specification, are licensed under MIT, and work without the optional ContextEngine MCP server.
+The skills follow the open Agent Skills specification, are licensed under MIT, and work without the ContextEngine MCP server.

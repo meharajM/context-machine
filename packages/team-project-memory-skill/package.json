@@ -1,7 +1,7 @@
 {
   "name": "@mhrj/team-project-memory-skill",
   "version": "0.2.0",
-  "description": "Token-efficient open Agent Skills for shared project-memory retrieval, capture, and maintenance",
+  "description": "Open Agent Skills for structured project-context retrieval, capture, and maintenance",
   "homepage": "https://skills.sh/meharajM/context-machine",
   "repository": {
     "type": "git",

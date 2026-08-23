@@ -1,12 +1,13 @@
-# Team Project Memory Skill Pack
+# Voice-to-Project Memory Skill Pack
 
-Date: 2026-07-09
+Date: 2026-08-23
 
-This repo now treats team project memory as a layered system:
+This repo treats project memory as a layered system:
 
 - repo-local instructions stay authoritative for project behavior
-- shared team memory captures reusable learnings
-- MCP is optional and conditional
+- shared project context captures reusable learnings
+- the current MCP server handles text capture/storage and retrieval
+- recorder, audio upload/storage, transcription, and mobile UI are future client work
 
 ## Install Shape
 
@@ -63,7 +64,7 @@ Recommended global install:
 
 Recommended project install:
 
-- add `AGENTS.md` or update the project’s existing instructions to point agents at the shared memory location
+- add `AGENTS.md` or update the project’s existing instructions to point agents at the shared project-context location
 - keep the shared learnings in `.agents/project-memory/`
 - do not duplicate the entire skill logic into every repo file
 - start a new agent thread after installing so the refreshed skill/plugin surface is loaded
@@ -82,7 +83,7 @@ It only adds a memory layer that can be consulted and updated in a reviewable wa
 ## Canonical Flow
 
 1. Read repo instructions.
-2. Read shared team memory.
+2. Read shared project context.
 3. Work the task.
 4. Publish a short learning if it is worth reusing.
 5. Merge conflicts through review instead of silent overwrite.

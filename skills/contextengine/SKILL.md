@@ -1,11 +1,13 @@
 # ContextEngine MCP
 
-Local-first context layer for AI agents. Use it when work needs shared project memory, append-only captures, reviewable patch proposals, team session learnings, or legacy `agent-loop-mcp` compatibility.
+Structured project-context layer for AI builders. Use it when a captured thought, note, or text transcript needs to become reusable project context through MCP.
+
+Current boundary: text capture/storage and MCP are available now. Recorder, audio storage/upload, transcription, and mobile UI are future client work. This skill does not imply automatic voice capture or working iOS integration.
 
 ## When to use
 
 - The user references an ongoing project and you need shared context across sessions.
-- You need to capture notes, decisions, or outcomes in a structured project memory.
+- You need to capture notes, decisions, or outcomes in structured project context.
 - You want to propose broader context updates without applying them blindly.
 - A team project uses multiple agents or multiple teammate machines and needs shared learnings from solved or failed work.
 - You are continuing an older workflow that still depends on the `agent-loop-mcp` session tools.
@@ -14,9 +16,9 @@ Local-first context layer for AI agents. Use it when work needs shared project m
 
 | Tool | Use it when |
 |------|-------------|
-| `init_context` | Starting a new project memory. |
+| `init_context` | Starting a new project context. |
 | `read_context` | Beginning a session or checking a specific topic. |
-| `append_capture` | Saving a raw note, transcript, or user capture. |
+| `append_capture` | Saving a raw note, transcript, or text capture. |
 | `search_context_topics` | Looking up earlier notes, goals, or decisions. |
 | `log_agent_outcome` | Recording a finished subtask or result under a topic. |
 | `compact_topic` | Replacing a long section with a curated summary. |
@@ -39,19 +41,19 @@ Local-first context layer for AI agents. Use it when work needs shared project m
 
 ## Rules
 
-1. Start with `read_context` before making project-memory decisions.
+1. Start with `read_context` before making project-context decisions.
 2. Use `append_capture` and `log_agent_outcome` for append-only factual writes.
 3. Use `propose_context_patch` for broader edits that should be reviewed before apply.
 4. Only call `apply_context_patch` after explicit user approval.
 5. If a topic is growing large, prefer `compact_topic` over repeatedly appending to a noisy section.
-6. For shared team memory, publish short session learnings instead of long transcripts.
+6. For shared project context, publish short session learnings instead of long transcripts.
 7. Never overwrite or delete prior evidence when a new result conflicts with an older memory. Add contradiction evidence and lower confidence instead.
 
 ## Team session learning
 
 Use this workflow when a task is solved, fails after meaningful exploration, is superseded by a better approach, or a long-running thread completes a useful sub-problem.
 
-For the team-shared project-memory variant, prefer the separate `Team Project Memory` skill in `skills/team-project-memory/SKILL.md`. Keep this skill focused on the MCP/server-backed context layer and the new team skill focused on team memory coordination.
+For the team-shared project-context variant, prefer the separate `Team Project Memory` skill in `skills/team-project-memory/SKILL.md`. Keep this skill focused on the MCP/server-backed context layer and the team skill focused on context routing, retrieval, capture, and maintenance.
 
 Before publishing, decide whether the user is still actively present:
 

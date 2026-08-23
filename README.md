@@ -1,19 +1,27 @@
-# Team Project Memory Skills
+# Voice-to-Project Memory Skills
 
 [![skills.sh](https://skills.sh/b/meharajM/context-machine)](https://skills.sh/meharajM/context-machine)
 [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-open%20standard-111827)](https://agentskills.io)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Four token-efficient, git-backed Agent Skills that help developers and AI coding agents reuse project knowledge instead of repeating investigation.
+Capture a spoken thought, turn it into structured project context, and let AI coding agents retrieve or act on it later.
+
+This repo currently ships text capture/storage and an MCP server for project context. Recorder, audio storage/upload, transcription, and a mobile UI are future client work.
 
 | Skill | Purpose | Implicit use |
 |---|---|---:|
-| `team-project-memory` | Routes a task to the smallest specialized memory skill | Yes |
-| `team-memory-search` | Searches validated project learnings before investigation | Yes, read-only |
+| `team-project-memory` | Routes project-context work to the smallest specialized skill | Yes |
+| `team-memory-search` | Searches stored project context before investigation | Yes, read-only |
 | `team-memory-capture` | Drafts compact verified reusable learnings | No |
-| `team-memory-maintenance` | Sets up and maintains the shared memory store | No |
+| `team-memory-maintenance` | Sets up and maintains the project-context store | No |
 
-These skills follow the open [Agent Skills specification](https://agentskills.io/specification) and do not require the optional ContextEngine MCP server.
+These skills follow the open [Agent Skills specification](https://agentskills.io/specification) and do not require the ContextEngine MCP server.
+
+## Current boundary
+
+- Available now: text capture/storage, MCP tools and resources, and the packaged skills in this repo.
+- Future client work: recorder, audio upload/storage, transcription, and a mobile UI.
+- Not promised here: automatic voice capture or working iOS integration.
 
 ## Install
 
@@ -77,9 +85,9 @@ npm view @mhrj/team-project-memory-skill
 
 Current repository package version: `0.2.0`.
 
-## Optional ContextEngine MCP
+## ContextEngine MCP
 
-This repo also contains the older ContextEngine MCP server. It is optional infrastructure for teams that later want MCP-based retrieval, sync, or patch workflows.
+This repo also contains the ContextEngine MCP server. It is the current text/project-context host for capture, read, search, and patch workflows.
 
 ```bash
 npm install -g @mhrj/contextengine-mcp
@@ -201,6 +209,10 @@ Context resource:
 4. Use `propose_context_patch` for broader edits that should be reviewed.
 5. Use `list_pending_patches`, then `apply_context_patch` or `reject_context_patch` on explicit approval.
 6. Use `compact_topic` when sections become too large.
+
+## Product brief
+
+See [docs/team-project-memory-v1.md](docs/team-project-memory-v1.md) for the concise product brief, target user, core flow, MVP scope, non-goals, and validation criteria.
 
 ## Sync modes
 

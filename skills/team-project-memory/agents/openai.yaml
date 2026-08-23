@@ -1,10 +1,10 @@
 interface:
   display_name: "Team Project Memory"
-  short_description: "Route shared memory work efficiently"
+  short_description: "Route project-context work efficiently"
   icon_small: "./assets/icon.svg"
   icon_large: "./assets/icon.svg"
   brand_color: "#2563EB"
-  default_prompt: "Use $team-project-memory to route this task to the smallest shared-memory skill."
+  default_prompt: "Use $team-project-memory to route this project-context task to the smallest specialized skill."
 
 policy:
   allow_implicit_invocation: true
