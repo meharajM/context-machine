@@ -58,9 +58,9 @@ For the team-shared project-context variant, prefer the separate `Team Project M
 Before publishing, decide whether the user is still actively present:
 
 - If the user is present, ask whether to publish the learning to shared project memory.
-- If the session has ended or the user is not available, auto-publish only a short evidence-backed item that a human can review in git.
+- If the user is unavailable, do not publish. Wait for explicit approval before any shared write.
 
-Write session learnings with `log_agent_outcome` under the most specific topic available. If no topic exists, create a concise topic name based on the problem area.
+After approval, write session learnings with `log_agent_outcome` under the most specific topic available. If no topic exists, create a concise topic name based on the problem area.
 
 Use this structure in the `outcome` field:
 

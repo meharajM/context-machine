@@ -1,7 +1,7 @@
 {
   "name": "@mhrj/contextengine-mcp",
   "version": "0.1.2",
-  "description": "Voice-to-project-memory MCP server and skill pack for turning captured thoughts into structured project context for AI builders",
+  "description": "Text/MCP project-context layer for voice-capture clients; recorder, transcription, and mobile UI are not included",
   "homepage": "https://github.com/meharajM/context-machine#readme",
   "repository": {
     "type": "git",

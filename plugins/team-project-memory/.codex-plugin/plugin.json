@@ -1,7 +1,7 @@
 {
   "name": "team-project-memory",
   "version": "0.2.0",
-  "description": "Voice-to-project-memory for AI builders. Capture a spoken thought, turn it into structured project context, and let AI coding agents retrieve or act on it later.",
+  "description": "Voice-to-project-memory layer for AI builders: project context for external voice-capture clients; recorder, transcription, and mobile UI are not included.",
   "author": {
     "name": "meharajM",
     "url": "https://github.com/meharajM"
