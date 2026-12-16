@@ -23,6 +23,16 @@ These skills follow the open [Agent Skills specification](https://agentskills.io
 - Future client work: recorder, audio upload/storage, transcription, and a mobile UI.
 - Not promised here: automatic voice capture or working iOS integration.
 
+Direct skill pages:
+
+- [`team-project-memory`](https://skills.sh/meharajM/context-machine/team-project-memory)
+- [`team-memory-search`](https://skills.sh/meharajM/context-machine/team-memory-search)
+- [`team-memory-capture`](https://skills.sh/meharajM/context-machine/team-memory-capture)
+- [`team-memory-maintenance`](https://skills.sh/meharajM/context-machine/team-memory-maintenance)
+
+These skills follow the open [Agent Skills specification](https://agentskills.io/specification) and do not require the optional ContextEngine MCP server.
+
+
 ## Install
 
 ### List the repository's skills

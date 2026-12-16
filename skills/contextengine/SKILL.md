@@ -1,3 +1,13 @@
+---
+name: contextengine
+description: Use the local-first ContextEngine MCP layer for shared project memory, append-only captures, reviewable context patches, team learnings, and legacy agent-loop compatibility. Use when agents need auditable cross-session context or MCP-backed memory tools.
+license: MIT
+metadata:
+  author: meharajM
+  version: "0.1.2"
+  repository: meharajM/context-machine
+---
+
 # ContextEngine MCP
 
 Structured project-context layer for AI builders. Use it when a captured thought, note, or text transcript needs to become reusable project context through MCP.
