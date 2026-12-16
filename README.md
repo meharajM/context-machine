@@ -24,8 +24,7 @@ Use Git, npm and Node.js 24+ on macOS or Linux. **Run these commands from the Gi
 
 ```sh
 git clone --depth 1 https://github.com/meharajM/context-machine.git "$HOME/context-machine"
-npm --prefix "$HOME/context-machine" ci
-npm --prefix "$HOME/context-machine" run build:cli
+(cd "$HOME/context-machine" && npm ci && npm run build:cli)
 CM="$HOME/context-machine/packages/context-machine-cli/dist/build/context-memory/cli.js"
 node "$CM" setup
 ```

@@ -65,8 +65,7 @@
 <p>Use Git, npm and Node.js 24 or newer on macOS or Linux. Open a terminal in the Git project where you want to use memory.</p>
 <p>Already cloned Context Machine into your home directory? Skip the first line.</p></div>
 <div><div class="shell"><div><span>Terminal</span><button id="copy" hidden>Copy commands</button></div><pre tabindex="0"><code>git clone --depth 1 https://github.com/meharajM/context-machine.git "$HOME/context-machine"
-npm --prefix "$HOME/context-machine" ci
-npm --prefix "$HOME/context-machine" run build:cli
+(cd "$HOME/context-machine" &amp;&amp; npm ci &amp;&amp; npm run build:cli)
 CM="$HOME/context-machine/packages/context-machine-cli/dist/build/context-memory/cli.js"
 node "$CM" setup</code></pre></div>
 <p>Press Enter to configure detected agents, or select numbers. Review and approve the hooks in each agent. Run <code>node "$CM" list</code> in the same terminal after your first save.</p>
