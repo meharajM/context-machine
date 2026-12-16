@@ -18,6 +18,8 @@
     "server.json",
     "skills",
     "integrations",
+    "docs/images",
+    "docs/personal-context-memory.md",
     "plugins",
     ".agents/plugins",
     ".contextengine.example.json",

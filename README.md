@@ -1,10 +1,75 @@
-# Voice-to-Project Memory Skills
+# Context Machine
 
 [![skills.sh](https://skills.sh/b/meharajM/context-machine)](https://skills.sh/meharajM/context-machine)
 [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-open%20standard-111827)](https://agentskills.io)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Capture a spoken thought, turn it into structured project context, and let AI coding agents retrieve or act on it later.
+## Context Machine Memory
+
+Pick up coding work in another AI agent. Context Machine Memory keeps short task checkpoints, decisions and evidence in a private local SQLite store. It works within an enrolled Git worktree.
+
+![A coding robot saves a checklist to a locked local store; another robot reads it and continues.](docs/images/context-machine-workflow.png)
+
+**How it works** — Agent A saves a milestone. The local store keeps the goal, decisions and next step. Agent B requests a resume brief, checks the current files and continues.
+
+### Install
+
+You need Git, Node.js 24 or newer, and an AI coding agent such as Codex or OpenCode.
+
+```sh
+git clone https://github.com/meharajM/context-machine.git
+cd context-machine
+npm ci
+npm run build
+CM="$(pwd)/build/context-memory/cli.js"
+```
+
+Keep this terminal open so `CM` remains set. Go to the Git project you want to use, then enroll it and preview the setup.
+
+```sh
+cd /path/to/your/git-project
+node "$CM" enroll
+node "$CM" setup --client codex --dry-run
+node "$CM" setup --client codex
+node "$CM" doctor --client codex
+```
+
+Review the generated hooks and approve project trust when your agent asks. For Codex CLI, give it access to the private store when starting it
+
+```sh
+codex --add-dir "$HOME/.context-machine-memory"
+```
+
+For OpenCode, GitHub Copilot or Claude Code, replace `codex` in the setup and doctor commands with `opencode`, `copilot` or `claude`. Host permissions and supported hooks vary. See the [verification guide](docs/personal-context-memory.md) for tested versions and limitations.
+
+### Use it
+
+1. Start a coding task in your agent. Ask it to save progress at a milestone if it has not saved automatically.
+2. Open another agent in the **same Git worktree** and say **“Continue where I left off.”**
+3. Check the brief and current files. If several tasks are open, select the one you want.
+
+To inspect or resume manually
+
+```sh
+node "$CM" list
+node "$CM" resume TASK_ID
+node "$CM" preview TASK_ID
+```
+
+Replace `TASK_ID` with an ID from `list`. Review a proposed decision in your own terminal with `node "$CM" review TASK_ID`. Use `history TASK_ID` to see earlier choices and `finish TASK_ID` to close a completed task.
+
+If nothing was saved, create a checkpoint manually. Replace `TASK_ID` and `revision` with the values returned by `start`.
+
+```sh
+printf '%s' '{"goal":"Fix retry handling"}' | node "$CM" start
+printf '%s' '{"id":"TASK_ID","revision":1,"eventId":"retry-1","delta":{"done":["Found the failure"],"next":"Run retry tests"}}' | node "$CM" checkpoint
+```
+
+Memory stays on your machine by default in `~/.context-machine-memory`. Your agent may send retrieved context to its model provider. Keep secrets out of checkpoints. To remove an integration, run `node "$CM" uninstall --client codex`. This leaves your saved tasks intact.
+
+## Team memory skills and ContextEngine MCP
+
+Capture structured project context and let AI coding agents retrieve or act on it later.
 
 This repo currently ships text capture/storage and an MCP server for project context. Recorder, audio storage/upload, transcription, and a mobile UI are future client work.
 
@@ -314,6 +379,6 @@ readiness still depends on the host, mobile, and PMF field gates in
 - Git sync: covered by an automated local bare-remote test
 - Google Drive sync: create/update behavior is covered by automated tests; production Drive support should only be claimed after `npm run smoke:gdrive` passes with real `CONTEXT_ENGINE_GDRIVE_FOLDER_ID` and `CONTEXT_ENGINE_GDRIVE_CREDENTIALS`
 
-## Context Machine Memory
+## Further reading
 
-See [the local handoff guide](docs/personal-context-memory.md) for setup and usage.
+See the [local handoff guide](docs/personal-context-memory.md) for troubleshooting and decision review.

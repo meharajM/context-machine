@@ -59,9 +59,23 @@ Tests used disposable Git worktrees and separate context-memory storage.
 
 Copilot hook recovery and session binding have been verified with installed command hooks and simulated native payloads. A new live Copilot model turn has not been verified with these changes. The OpenCode plugin can start its helper directly when permitted. Other clients rely on the model to follow the startup directive. Hosted model behavior and host permissions can prevent a save. Review the saved task with `context-machine-memory list` and `resume` before relying on it.
 
-The full automated suite and package smoke tests passed. A disposable Codex CLI → OpenCode free-model → Codex run preserved a corrected choice in the stored brief. Both approvals were simulated through a terminal. Interactive review, preview and local team drafting passed in a disposable PTY. The final model answer was not scored. The planned 20-switch personal trial and host token-cost comparison remain pending.
+The latest isolated Copilot CLI 1.0.127 probe discovered the skill. Model turns failed without authentication, and a retry with the available GitHub OAuth token timed out fetching the model catalog. VS Code 1.133.0 opened an isolated profile with Copilot Chat 0.61.0, but its chat command produced no observable checkpoint. The available UI automation selected the existing Code process. Claude Code setup and doctor passed, while its live checkpoint failed with `Credit balance is too low`. Codex Desktop UI access was denied by the computer-use safety restriction. These live paths remain unverified.
 
-Synthetic subprocess measurements of 20 calls per case showed about 64 ms median for unrelated prompts and 108 ms for resume. These are local process timings. Actual host token usage remains unmeasured.
+In a Codex CLI 0.177.1 probe, passing and failing test commands had different exit codes in the model JSON events. The corresponding PostToolUse hook payloads contained a plain response string without a machine-readable exit status. The integration therefore keeps Codex checks agent-reported and does not infer success from output text.
+
+The full automated suite and package smoke tests passed. A disposable Codex CLI → OpenCode free-model → Codex run preserved a corrected choice in the stored brief. Both approvals were simulated through a terminal. Interactive review, preview and local team drafting passed in a disposable PTY. The final model answer was not scored. A forced writer termination also passed the recovery regression test. The planned 20-switch personal trial remains pending.
+
+An isolated 30-call probe measured unrelated prompts at 67.1 ms median and 83.6 ms p95, with no output. Resume measured 113.9 ms median and 116.6 ms p95, with a 449-byte JSON envelope. These are local subprocess timings, not model latency.
+
+### Personal trial
+
+For 20 real switches, keep a private log outside the repository. Record the source and destination agent, whether the next action was correct without re-explanation, and whether the switch followed an interruption. Include both directions, two concurrent tasks, a reversal and five interruptions. Aim for 18 correct handoffs and four useful interruption recoveries. Stop and investigate any wrong-task disclosure, invented approval or stale result presented as current.
+
+Compare similar tasks with a manual handoff. If your host exposes token counts, record input, cached input and output for both turns, including helper calls where available. Mark missing usage as unknown. A scripted test cannot establish the personal trial result.
+
+### Codex token sample
+
+One matched synthetic two-turn task used 144,187 input tokens (119,812 cached) and 745 output tokens with a manual handoff. An explicitly saved memory handoff used 230,298 input tokens (214,932 cached) and 1,127 output tokens. Both completed the test. The first automatic-save attempt created no task. Prompt wording, cache state and model behavior differed, and child usage may be incomplete. This sample does not demonstrate token savings or reliable automatic saving.
 
 ### Harness² evaluation
 

@@ -59,7 +59,11 @@ test('native hooks resume, launch once with permission, and queue path-only upda
     await hooks['execute.after']({ status: 'completed', tool: 'shell', sessionID: 'ses_123', input: { command: 'node --test && echo secret' }, result: { output: { exitCode: 0 } } });
     hooks['experimental.idle']({ sessionID: 'ses_123' });
     await waitFor(() => calls.filter(x => x[0] === 'prompt').length === 2);
-    await waitFor(() => fs.existsSync(log) && fs.readFileSync(log, 'utf8').includes('node --test'));
+    await waitFor(() => {
+      if (!fs.existsSync(log)) return false;
+      const recorded = fs.readFileSync(log, 'utf8');
+      return recorded.includes('node --test') && recorded.includes('"hook_event_name":"PostToolUse"');
+    });
     const logCalls = fs.readFileSync(log, 'utf8').trim().split('\n').map(s => JSON.parse(s));
     expect(logCalls.filter(c => c.hook_event_name).map(c => c.hook_event_name)).toEqual(['UserPromptSubmit', 'PostToolUse']);
     expect(logCalls).toContainEqual({ name: 'node --test', result: 'passed' });
