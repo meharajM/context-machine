@@ -59,13 +59,13 @@ Tests used disposable Git worktrees and separate context-memory storage.
 
 Copilot hook recovery and session binding have been verified with installed command hooks and simulated native payloads. A new live Copilot model turn has not been verified with these changes. The OpenCode plugin can start its helper directly when permitted. Other clients rely on the model to follow the startup directive. Hosted model behavior and host permissions can prevent a save. Review the saved task with `context-machine-memory list` and `resume` before relying on it.
 
-The full automated suite and package smoke tests passed. The planned 20-switch personal trial and host token-cost comparison remain pending.
+The full automated suite and package smoke tests passed. A disposable Codex CLI → OpenCode free-model → Codex run preserved a corrected choice in the stored brief. Both approvals were simulated through a terminal. Interactive review, preview and local team drafting passed in a disposable PTY. The final model answer was not scored. The planned 20-switch personal trial and host token-cost comparison remain pending.
 
 Synthetic subprocess measurements of 20 calls per case showed about 64 ms median for unrelated prompts and 108 ms for resume. These are local process timings. Actual host token usage remains unmeasured.
 
 ### Harness² evaluation
 
-The isolated brief optimization task passed its corrected local check (1/1). Candidate behavioral checks passed. The candidate was declined because its synthetic size reduction came with omitted successful checks and added complexity. The current renderer retains the required evidence. This score covers one synthetic task and does not measure host token savings.
+The earlier renderer candidate was declined because it omitted successful checks and added complexity. The current decision-selection loop used one sanitized synthetic task. Its first run used the wrong patch filename. The retry produced the requested patch and summary. The initial grade was 0/1 because the check lacked a Git index. After initializing the baseline index in the isolated evaluation workspaces, the selected patch and baseline each passed 1/1. Five independent assertions also passed for the selected patch. The production selector already implements the same suppression rule, so the patch was declined. This evaluation does not measure host token savings or real task accuracy.
 
 ## Move an existing local store
 
@@ -84,3 +84,13 @@ clients after the copy will remain in the old store.
 Run `npm run build` before installing the renamed hooks with
 `node build/context-memory/cli.js setup --client copilot` or the client of your
 choice. Review the generated hooks and trust them in the host.
+
+## Decision review and evidence
+
+At a meaningful milestone, send `proposals` alongside the existing checkpoint delta. Use a stable event ID for retries. A proposal has a topic and choice, with an optional reason, predecessor ID in `replaces`, and up to five observation IDs in `evidence`. A correction references the currently accepted decision. The service rejects stale replacements and foreign evidence.
+
+Use `observations TASK_ID` to inspect pending evidence. Include an `acknowledged` array of observation IDs in a checkpoint only after incorporating them. A save without these IDs leaves recovery warnings in place. OpenCode records recognized test targets separately where a task is already bound. Other hosts may supply only agent-reported checks. A result describes its recorded target and tracked files, with freshness limited to the observed fingerprints.
+
+Use `preview TASK_ID` to inspect the current brief without binding a session. Use `history TASK_ID` for decision IDs and previous statuses. Run `review TASK_ID` in your terminal to accept or reject a pending proposal. The command reads directly from the terminal and checks the revision when saving. This confirmation is a local convenience and cannot authenticate you against other processes running as your user. Agents should never run the review command on your behalf. Review a pending correction before relying on the affected choice.
+
+For a reusable accepted decision with a reason, `team-draft TASK_ID DECISION_ID` prints a candidate for review. Check its scope and content before following the team-memory capture workflow. It creates no shared file and publishes nothing. Pattern-based redaction can miss sensitive text.

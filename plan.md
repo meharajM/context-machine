@@ -6,11 +6,13 @@
 
 ## Implementation status
 
-**Implemented baseline.** The local CLI, SQLite schema v2, workspace isolation, redaction, bounded briefs, adapters and installers exist. The [current checkpoint](src/context-memory/service.ts) holds decisions as strings. A new list replaces the previous one. The [store](src/context-memory/store.ts) keeps retry receipts and edit recovery paths. It cannot identify which choice a correction replaced or prove a human approved it. The 98 passing tests and package check on 16 December 2026 cover the prior baseline.
+**Implemented.** The local CLI uses SQLite schema v3, with transactional migration from v2, scoped observations, revision-checked proposals and local review, and a read-only preview. Decisions and supporting evidence are retained in the task body independently of snapshot rotation. A correction suppresses the old choice until reviewed. OpenCode records recognized test targets separately. A capture overflow leaves a warning. Team drafting produces a local candidate only.
 
-Live Codex CLI checkpointing, patch recovery and new-session resume passed in a trusted disposable project. Project hooks require host trust. Claude Code model execution is blocked by insufficient credit, including a modern CLI probe. OpenCode free-model skill, tool and background helper runs have been observed. Copilot CLI and VS Code UI fired native hooks, and UI skill discovery was observed. Copilot checkpoint completion still needs verification. See the usage guide for current evidence and limitations.
+**Verification.** The automated suite, build and package smoke checks pass. A disposable Codex CLI → OpenCode free-model → Codex run preserved a corrected choice in the stored brief. Both approvals were simulated through a terminal. Interactive review, preview and local team drafting also passed in a disposable PTY. The model’s final answer was not scored. Earlier plain-checkpoint host results are recorded in the [usage guide](docs/personal-context-memory.md).
 
-**Planned changes.** Sections 1–6 define the target behavior. The new decision history, review controls, evidence checks and optional team and model paths remain unimplemented. The earlier Harness² renderer candidate was declined. Synthetic results do not establish host token savings. The personal trial remains pending. See [verification details](docs/personal-context-memory.md).
+**Still open.** Scoring the model’s use of reviewed corrections, independent Copilot CLI and VS Code Copilot checkpoint completion, Claude Code and Codex Desktop live verification, native check capture on other hosts, and whole-task token measurement remain unverified. The 20-switch personal trial requires real use. Automatic model drafting, a menu-bar interface and shared publication remain optional and unimplemented. No automatic inference of user approval is enabled.
+
+**Learning cycle.** Harness² evaluated a sanitized decision selector against its baseline. Both passed after repairing the evaluation workspace’s Git index. The selected patch duplicated existing production behavior and was declined. See the [evaluation notes](docs/personal-context-memory.md#harness²-evaluation).
 
 ## 1. The experience to deliver
 
@@ -105,7 +107,7 @@ Use `proposed`, `accepted`, `rejected` and `superseded` as the stored statuses. 
 
 ### Storage and replay
 
-- Migrate schema v2 transactionally. Preserve tasks, bindings, revisions, receipts and pending recovery paths. Keep the existing `events` table for retries. Persist sanitized observations and decision history separately, with task-scoped references and cascading deletion. Refuse unknown schema versions. Test rollback and reopen.
+- Migrate schema v2 transactionally. Preserve tasks, bindings, revisions, receipts and pending recovery paths. Keep the existing `events` table for retries. Persist sanitized observations with task-scoped references and cascading deletion. Retain decision history in the task body. Refuse unknown schema versions. Test rollback and reopen.
 - Validate and redact paths **before** fingerprinting, enqueueing or forwarding. Drop paths altered by redaction. Never index raw keys. Unbound observations stay private to the source session until an explicit task selection. Bound their lifetime and count, report overflow and never attach by recency.
 - Require a stable event ID and expected revision for new decision writes. Compare retries against the normalized request and source, excluding fresh filesystem state. Return the original committed receipt on an identical retry. Reusing the ID with changed content fails. Reject stale new writes and reload before merging.
 - Hooks append bounded, sanitized observations to SQLite before reporting capture. Drain them at the next milestone or idle event. A short-lived local worker can batch outstanding work without a permanent server. On interruption, resume uses the last committed state plus pending warnings immediately. If a pending correction affects a choice, flag it before returning guidance. If storage fails, show capture as incomplete.
@@ -114,7 +116,7 @@ Use `proposed`, `accepted`, `rejected` and `superseded` as the stored statuses. 
 
 ## 4. Interfaces and automatic recovery
 
-Extend the existing commands below. Scope comes from the trusted working directory and enrollment. Read private JSON via stdin, never process arguments. The three rows marked **new** are proposed interfaces.
+Extend the existing commands below. Scope comes from the trusted working directory and enrollment. Read private JSON via stdin, never process arguments. The rows marked **new** describe the added interfaces.
 
 | Command | Behavior |
 |---|---|
@@ -224,7 +226,7 @@ Prioritize task ID and revision, goal, binding constraints, current choice or un
 
 ## 6. Implementation sequence and release gates
 
-The following gates apply to the decision integration. Earlier checkpoint tests remain regression coverage. Use disposable worktrees and isolated memory homes. Keep real host results separate from replayed fixtures.
+The following gates track the decision integration. A checked gate means its full scope has been verified; partial results are recorded above. Earlier checkpoint tests remain regression coverage. Use disposable worktrees and isolated memory homes. Keep real host results separate from replayed fixtures.
 
 ### Milestone 1 — Repair capture and prove decision changes locally
 

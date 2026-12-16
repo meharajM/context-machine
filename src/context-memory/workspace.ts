@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
+import { redactText } from './redact.js';
 
 export interface Workspace {
   repoId: string;
@@ -23,13 +24,13 @@ function optionalGit(cwd: string, args: string[]): string | null {
 }
 
 export function safeRelativePath(file: string): boolean {
-  return file.length > 0 && file.length <= 300 && !file.includes('\\') &&
+  return redactText(file) === file && file.length > 0 && file.length <= 300 && !file.includes('\\') &&
     !path.isAbsolute(file) && !/[\x00-\x1f]/.test(file) &&
     file.split('/').every(part => part !== '' && part !== '.' && part !== '..') &&
     !file.split('/').some(part => /^(?:\.env(?:\..*)?|\.git|.*\.(?:pem|key|p12|pfx))$/i.test(part));
 }
 
-function fingerprintFile(root: string, file: string): string | null {
+export function fingerprintFile(root: string, file: string): string | null {
   if (!safeRelativePath(file)) throw new Error('Invalid relative path');
   const target = path.join(root, file);
   try {

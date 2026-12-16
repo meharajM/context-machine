@@ -90,6 +90,9 @@ describe('ContextMemory resume hooks', () => {
         expect(output).toContain('Unverified change: retry.ts');
         expect(output).not.toContain('private output');
         service.checkpoint(scope, task.id, task.revision, 'event1', { done: ['Updated retry'] }, source, {});
+        expect(store.getRecovery(scope, task.id)).toEqual(['retry.ts']);
+        const acknowledged = store.observations(scope, task.id).map(o => o.id);
+        service.checkpoint(scope, task.id, task.revision + 1, 'event2', {}, source, {}, [], acknowledged);
         expect(store.getRecovery(scope, task.id)).toEqual([]);
       } finally { store.close(); }
     } finally { rmSync(tmp, { recursive: true, force: true }); }

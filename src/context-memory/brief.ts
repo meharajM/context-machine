@@ -4,7 +4,8 @@ import { redactText } from './redact.js';
 const encode = (data: unknown) => JSON.stringify(data).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
 const limit = 2400;
 
-export function renderBrief(task: Task, drift: string[] = []): string {
+export function renderBrief(task: Task, drift: string[] = [], observedChecks: { name: string; result: string; freshness: string }[] = [],
+  capture?: { pending: number; incomplete: boolean }): string {
   const s = task.snapshot;
   let truncated = drift.length > 3;
   const bounded = (text: string | null | undefined, budget: number) => {
@@ -19,11 +20,20 @@ export function renderBrief(task: Task, drift: string[] = []): string {
     }
     return text.slice(0, low) + '…';
   };
+  const history = task.decisionHistory ?? [];
+  const pending = history.filter(d => d.status === 'proposed');
+  const disputed = new Set(pending.map(d => d.replaces).filter(Boolean));
+  const choices = history.filter(d => d.status === 'accepted' && !disputed.has(d.id))
+    .map(d => ({ id: d.id, topic: d.topic, choice: d.choice, reason: d.reason }));
+  const review = pending.map(d => ({ id: d.id, topic: d.topic, choice: d.choice, reason: d.reason, replaces: d.replaces }));
   const data = {
     id: task.id, revision: task.revision, state: task.state,
-    goal: bounded(s.goal, 600), next: bounded(s.next, 600), blocker: bounded(s.blocker, 300),
+    goal: bounded(s.goal, 600), decisionReviewRequired: pending.length ? true : undefined, capture,
+    next: disputed.size ? null : bounded(s.next, 600), blocker: bounded(s.blocker, 300),
     drift: drift.length ? drift.slice(0, 3).map(d => redactText(d).slice(0, 120)) : undefined,
-    constraints: s.constraints, checks: s.checks, decisions: s.decisions,
+    constraints: s.constraints, choices: choices.length ? choices : undefined, review: review.length ? review : undefined,
+    rejected: history.filter(d => d.status === 'rejected').map(d => ({ topic: d.topic, choice: d.choice, reason: d.reason })),
+    observedChecks: observedChecks.length ? observedChecks : undefined, reportedChecks: s.checks?.map(c => ({ ...c, basis: "agent reported" })), legacyDecisions: history.length ? undefined : s.decisions,
     avoid: s.avoid, done: s.done, paths: s.paths,
   };
   const kept: Record<string, unknown> = {};

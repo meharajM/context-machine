@@ -24,9 +24,12 @@ test('a second process resumes private work in the same repository', () => {
   const task = JSON.parse(run(['start', '--client', 'claude', '--session', 'a'], JSON.stringify({ goal: 'Fix retries' })));
   run(['checkpoint', '--client', 'claude', '--session', 'a'], JSON.stringify({
     id: task.id, revision: task.revision, eventId: 'e1', delta: { next: 'Run retry tests' },
+    proposals: [{ topic: 'retry-key', choice: 'Use operation IDs', reason: 'Timestamps collide' }],
   }));
   const brief = run(['resume', '--client', 'codex', '--session', 'b', task.id]);
   expect(brief).toContain('Run retry tests');
+  const history = JSON.parse(run(['history', task.id]));
+  expect(history[0]).toMatchObject({ topic: 'retry-key', choice: 'Use operation IDs', status: 'proposed' });
   const matches = JSON.parse(run(['search'], JSON.stringify({ query: 'retries' })));
   expect(matches.map((item: { id: string }) => item.id)).toEqual([task.id]);
   expect(JSON.parse(run(['list'])).every((item: object) => !('snapshot' in item))).toBe(true);

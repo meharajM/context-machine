@@ -1,8 +1,9 @@
 import { z } from 'zod/v4';
 import { redactText } from './redact.js';
-import { safeRelativePath } from './workspace.js';
+import { safeRelativePath, inspectWorkspace, fingerprintFile } from './workspace.js';
 import { ContextMemoryStore, type Scope, type Source, type Snapshot, type Delta, type Task } from './store.js';
 import { renderBrief } from './brief.js';
+import { validateProposals } from './decisions.js';
 
 const prose = z.string().trim().min(1).max(400);
 const lines = z.array(prose).max(5);
@@ -40,9 +41,14 @@ export class ContextMemoryService {
     return this.store.createTask(scope, clean as Snapshot, source, fingerprint);
   }
 
-  checkpoint(scope: Scope, id: string, revision: number, eventId: string, delta: unknown, source: Source, fingerprint: unknown): Task {
+  checkpoint(scope: Scope, id: string, revision: number, eventId: string, delta: unknown, source: Source, fingerprint: unknown, proposals: unknown = [], acknowledged: unknown = []): Task {
     if (!Number.isSafeInteger(revision) || revision < 1 || !/^[a-zA-Z0-9_-]{1,100}$/.test(eventId)) throw new Error('Invalid checkpoint handle');
-    return this.store.checkpoint(scope, id, revision, eventId, validateDelta(delta), source, fingerprint);
+    return this.store.checkpoint(scope, id, revision, eventId, validateDelta(delta), source, fingerprint, validateProposals(proposals), z.array(z.string().uuid()).max(256).refine(a => new Set(a).size === a.length).parse(acknowledged));
+  }
+
+  bound(scope: Scope, source: Source): Task | undefined {
+    const task = this.store.getBinding(scope, source);
+    return task?.state === 'finished' ? undefined : task;
   }
 
   resume(scope: Scope, source: Source, id?: string): { task?: Task; choices?: { id: string; title: string }[]; count?: number } {
@@ -64,3 +70,28 @@ export class ContextMemoryService {
 }
 
 export { renderBrief };
+
+export function renderCurrentBrief(task: Task, store: ContextMemoryStore, cwd: string): string {
+  const current = inspectWorkspace(cwd, task.snapshot.paths ?? []);
+  const previous = task.fingerprint as Record<string, string | null> | null;
+  const drift = Object.keys(current.fingerprint).filter(p => !previous || current.fingerprint[p] !== previous[p]);
+  const observations = store.observations(task.scope, task.id);
+  if (observations.some(o => o.kind === 'capture_incomplete')) drift.unshift('Capture incomplete: observation limit reached; inspect current files and rerun checks.');
+  drift.push(...observations.filter(o => o.kind === 'file_changed').map(o => 'Unverified change: ' + o.payload.path));
+  const checks = [...(task.checkEvidence ?? [])];
+  for (const o of observations.filter(o => o.kind === 'check_result')) {
+    const p = o.payload;
+    checks.push({ name: p.name, result: p.result as 'passed' | 'failed',
+      fingerprint: JSON.parse(p.fingerprint), head: p.head || null });
+  }
+  const evidence = new Map(checks.map(c => [c.name, c]));
+  const display = [...evidence.values()].map(c => {
+    const paths = Object.entries(c.fingerprint);
+    const fresh = !!c.head && c.head === current.head && paths.length > 0 &&
+      paths.every(([p, hash]) => hash !== null && safeRelativePath(p) && fingerprintFile(current.root, p) === hash);
+    return { name: c.name, result: c.result, freshness: fresh ? 'tracked files unchanged' : 'historical or unknown' };
+  });
+  return renderBrief(task, drift, display, observations.length ? {
+    pending: observations.length, incomplete: observations.some(o => o.kind === 'capture_incomplete'),
+  } : undefined);
+}
