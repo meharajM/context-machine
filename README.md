@@ -20,16 +20,15 @@ The agent can compare that brief with the current files. If several tasks are op
 
 ## Install local memory
 
-Use Git, npm and Node.js 24+ on macOS or Linux. Run these commands from the Git project where you want memory.
+Use Git, npm and Node.js 24+ on macOS or Linux. Run this from the Git project where you want memory.
 
 ```sh
-CM_PACKAGE="https://meharajm.github.io/context-machine/downloads/context-machine-0.1.0.tgz"
-npx --yes --package "$CM_PACKAGE" -- context-machine setup
+npx --yes @mhrj/context-machine setup
 ```
 
 Press Enter to configure detected agents, or select numbers. Review the project hooks and approve them in your agent. Setup writes integration files in the current worktree. They may appear in Git status. Repeat setup in each worktree that needs hooks.
 
-The CLI is downloaded from the [project site](https://meharajm.github.io/context-machine/). The [published MCP server](https://www.npmjs.com/package/@mhrj/contextengine-mcp) is a separate tool. For development, see [contributing](CONTRIBUTING.md).
+The CLI is published on [npm](https://www.npmjs.com/package/@mhrj/context-machine). The [MCP server](https://www.npmjs.com/package/@mhrj/contextengine-mcp) is a separate tool. For development, see [contributing](CONTRIBUTING.md).
 
 ### Try a handoff
 
@@ -51,8 +50,7 @@ The CLI is downloaded from the [project site](https://meharajm.github.io/context
 From the project root, define this helper in your terminal. Replace `TASK_ID` with an ID from `list`.
 
 ```sh
-CM_PACKAGE="https://meharajm.github.io/context-machine/downloads/context-machine-0.1.0.tgz"
-run_context_machine() { npx --yes --package "$CM_PACKAGE" -- context-machine "$@"; }
+run_context_machine() { npx --yes @mhrj/context-machine "$@"; }
 run_context_machine doctor --client codex
 run_context_machine list
 run_context_machine preview TASK_ID

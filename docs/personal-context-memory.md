@@ -7,8 +7,7 @@ Context Machine Memory stores private task checkpoints on this machine and lets 
 Use the [CLI setup](../README.md#install-local-memory) first. Define this shell function in the same terminal to run the examples. Run the example in a disposable Git project.
 
 ```sh
-CM_PACKAGE="https://meharajm.github.io/context-machine/downloads/context-machine-0.1.0.tgz"
-context-machine-memory() { npx --yes --package "$CM_PACKAGE" -- context-machine "$@"; }
+context-machine-memory() { npx --yes @mhrj/context-machine "$@"; }
 context-machine-memory enroll
 printf '%s' '{"goal":"Fix retry handling","constraints":["Keep existing dependencies"]}' | context-machine-memory start
 context-machine-memory resume
