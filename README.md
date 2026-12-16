@@ -28,7 +28,9 @@ npx --yes @mhrj/context-machine setup
 
 Press Enter to configure detected agents, or select numbers. Review the project hooks and approve them in your agent. Setup writes integration files in the current worktree. They may appear in Git status. Repeat setup in each worktree that needs hooks.
 
-The CLI is published on [npm](https://www.npmjs.com/package/@mhrj/context-machine). The [MCP server](https://www.npmjs.com/package/@mhrj/contextengine-mcp) is a separate tool. For development, see [contributing](CONTRIBUTING.md).
+This one command installs the three parts together for each selected agent: personal checkpoint hooks, the ContextEngine MCP server configuration, and the team memory skills. Personal checkpoints remain in `~/.context-machine-memory`; ContextEngine project notes use their separate `~/.contextengine` store by default. Skills provide workflows and do not publish either store automatically.
+
+The CLI is published on [npm](https://www.npmjs.com/package/@mhrj/context-machine). The [MCP server](https://www.npmjs.com/package/@mhrj/contextengine-mcp) and [team skills](https://www.npmjs.com/package/@mhrj/team-project-memory-skill) remain separately usable. For development, see [contributing](CONTRIBUTING.md).
 
 ### Try a handoff
 
@@ -76,7 +78,7 @@ run_context_machine uninstall --client codex
 | Share reviewed fixes and decisions with teammates | [Four Agent Skills and the Codex plugin](TEAM_MEMORY_SKILLS.md) |
 | Read, search and patch Markdown project notes over the Model Context Protocol | [ContextEngine MCP](docs/contextengine-mcp.md) |
 
-Team skills and MCP are optional. Neither automatically publishes your personal checkpoints.
+The one-command setup installs all three components for selected agents. Install the [team skills](TEAM_MEMORY_SKILLS.md) or [MCP server](docs/contextengine-mcp.md) separately only when you want that component on its own. Neither automatically publishes your personal checkpoints.
 
 ## Contribute
 

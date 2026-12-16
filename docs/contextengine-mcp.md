@@ -1,6 +1,6 @@
 # ContextEngine MCP server for project memory
 
-Use this optional server to search project notes, log outcomes and review Markdown changes over the Model Context Protocol. It has its own storage and sync settings. For private coding task handoffs, use [Context Machine Memory](../README.md).
+Use this server to search project notes, log outcomes and review Markdown changes over the Model Context Protocol. It has its own storage and sync settings. The all-in-one [Context Machine setup](../README.md#install-local-memory) installs its MCP configuration alongside personal checkpoint hooks and team memory skills. Use the standalone steps below when you only want the server.
 
 ## Start the server
 

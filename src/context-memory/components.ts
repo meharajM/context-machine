@@ -1,0 +1,377 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { applyEdits, modify, parse, type ParseError } from 'jsonc-parser';
+
+export type ComponentClient = 'codex' | 'claude' | 'opencode' | 'copilot';
+export interface ComponentOptions {
+  cwd: string;
+  client: ComponentClient;
+  skillsRoot: string;
+  dryRun?: boolean;
+}
+
+const skillNames = ['contextengine', 'team-project-memory', 'team-memory-search', 'team-memory-capture', 'team-memory-maintenance'];
+const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+const clients: ComponentClient[] = ['codex', 'claude', 'opencode', 'copilot'];
+const codexStart = '# >>> Context Machine managed MCP server';
+const codexEnd = '# <<< Context Machine managed MCP server';
+const mcpCommand = ['npx', '-y', '@mhrj/contextengine-mcp'];
+
+type McpRecord = { clients: ComponentClient[]; owned: boolean; entryHash: string; contentHash: string; fileCreated: boolean };
+type InstallState = {
+  clients: ComponentClient[];
+  skills: Partial<Record<ComponentClient, Record<string, string>>>;
+  mcp: Record<string, McpRecord>;
+};
+type JsonObject = Record<string, unknown>;
+
+function object(value: unknown): value is JsonObject {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function safePath(root: string, relative: string): string {
+  if (!relative || path.posix.isAbsolute(relative) || path.win32.isAbsolute(relative) ||
+      relative.includes('\\') || relative.split('/').some(part => part === '..' || part === '.'))
+    throw new Error('Unsafe Context Machine component path');
+  const resolved = path.resolve(root, relative);
+  if (resolved !== root && !resolved.startsWith(root + path.sep)) throw new Error('Unsafe Context Machine component path');
+  let current = root;
+  for (const part of relative.split('/')) {
+    current = path.join(current, part);
+    try {
+      if (fs.lstatSync(current).isSymbolicLink()) throw new Error('Unsafe Context Machine component path');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
+  return current;
+}
+
+function readFile(file: string): string | null {
+  try {
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() || stat.nlink !== 1) throw new Error('Expected regular component file');
+    return fs.readFileSync(file, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+function writeFile(file: string, content: string): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const temp = file + '.' + randomUUID() + '.tmp';
+  try {
+    fs.writeFileSync(temp, content, { flag: 'wx', mode: fs.existsSync(file) ? fs.statSync(file).mode & 0o777 : 0o600 });
+    fs.renameSync(temp, file);
+  } finally { try { fs.unlinkSync(temp); } catch { /* already moved */ } }
+}
+
+function readState(file: string): InstallState {
+  const raw = readFile(file);
+  if (raw === null) return { clients: [], skills: {}, mcp: {} };
+  const state: unknown = JSON.parse(raw);
+  if (!object(state) || !Array.isArray(state.clients) || !state.clients.every(client => clients.includes(client as ComponentClient)) ||
+      !object(state.skills) || !object(state.mcp)) throw new Error('Invalid Context Machine component state');
+  for (const [client, files] of Object.entries(state.skills)) {
+    if (!clients.includes(client as ComponentClient) || !object(files) ||
+        Object.entries(files).some(([relative, digest]) => typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest) ||
+          !relative.startsWith(skillBase(client as ComponentClient) + '/') ||
+          !skillNames.some(skill => relative.startsWith(`${skillBase(client as ComponentClient)}/${skill}/`)) ||
+          !safeStatePath(relative)))
+      throw new Error('Invalid Context Machine skill state');
+  }
+  for (const [relative, record] of Object.entries(state.mcp)) {
+    if (!object(record) || !Array.isArray(record.clients) || !record.clients.every(client => clients.includes(client as ComponentClient)) ||
+        typeof record.owned !== 'boolean' || typeof record.fileCreated !== 'boolean' ||
+        typeof record.entryHash !== 'string' || (record.owned ? !/^[a-f0-9]{64}$/.test(record.entryHash) : record.entryHash !== '' && !/^[a-f0-9]{64}$/.test(record.entryHash)) ||
+        typeof record.contentHash !== 'string' || !/^[a-f0-9]{64}$/.test(record.contentHash) ||
+        !['.codex/config.toml', '.mcp.json', 'opencode.json', 'opencode.jsonc'].includes(relative) ||
+        !safeStatePath(relative))
+      throw new Error('Invalid Context Machine MCP state');
+  }
+  return state as InstallState;
+}
+
+function safeStatePath(relative: string): boolean {
+  return !!relative && !path.posix.isAbsolute(relative) && !path.win32.isAbsolute(relative) &&
+    !relative.includes('\\') && !relative.split('/').some(part => part === '..' || part === '.');
+}
+
+function skillBase(client: ComponentClient): string {
+  return ({ codex: '.agents/skills', claude: '.claude/skills', opencode: '.opencode/skills', copilot: '.github/skills' })[client];
+}
+
+function collectSkills(skillsRoot: string): Map<string, string> {
+  const result = new Map<string, string>();
+  for (const skill of skillNames) {
+    const directory = path.join(skillsRoot, skill);
+    if (!fs.statSync(directory).isDirectory()) throw new Error('Missing bundled skill: ' + skill);
+    const walk = (dir: string, prefix: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const source = path.join(dir, entry.name);
+        const relative = path.posix.join(skill, prefix, entry.name);
+        if (entry.isSymbolicLink()) throw new Error('Bundled skills must not contain symlinks');
+        if (entry.isDirectory()) walk(source, path.posix.join(prefix, entry.name));
+        else if (entry.isFile()) result.set(relative, fs.readFileSync(source, 'utf8'));
+      }
+    };
+    walk(directory, '');
+  }
+  return result;
+}
+
+function mcpPath(root: string, client: ComponentClient): string {
+  if (client === 'codex') return path.join(root, '.codex/config.toml');
+  if (client === 'claude' || client === 'copilot') return path.join(root, '.mcp.json');
+  const json = path.join(root, 'opencode.json');
+  const jsonc = path.join(root, 'opencode.jsonc');
+  if (fs.existsSync(json) && fs.existsSync(jsonc)) throw new Error('Both opencode.json and opencode.jsonc exist; choose one before setup');
+  return fs.existsSync(json) ? json : jsonc;
+}
+
+function parseJsonConfig(source: string, strictJson: boolean): JsonObject {
+  if (strictJson) JSON.parse(source);
+  const errors: ParseError[] = [];
+  const value: unknown = parse(source, errors, { allowTrailingComma: !strictJson });
+  if (errors.length || !object(value)) throw new Error('Invalid MCP configuration; existing file preserved');
+  return value;
+}
+
+function entryPath(client: ComponentClient): string[] {
+  if (client === 'opencode') return ['mcp', 'servers', 'contextengine'];
+  return ['mcpServers', 'contextengine'];
+}
+
+function entryFor(client: ComponentClient): JsonObject {
+  return client === 'opencode'
+    ? { type: 'local', command: mcpCommand }
+    : { type: 'stdio', command: 'npx', args: ['-y', '@mhrj/contextengine-mcp'] };
+}
+
+function at(value: unknown, keys: string[]): unknown {
+  let current = value;
+  for (const key of keys) current = object(current) ? current[key] : undefined;
+  return current;
+}
+
+function equivalent(client: ComponentClient, value: unknown): boolean {
+  if (!object(value)) return false;
+  const expected = entryFor(client);
+  return expected.type === value.type && (client === 'opencode'
+    ? JSON.stringify(value.command) === JSON.stringify(expected.command)
+    : value.command === expected.command && JSON.stringify(value.args) === JSON.stringify(expected.args));
+}
+
+function updateJson(source: string, client: ComponentClient, value: JsonObject | undefined): string {
+  const updated = applyEdits(source, modify(source, entryPath(client), value, {
+    formattingOptions: { insertSpaces: true, tabSize: 2, eol: '\n' },
+  }));
+  if (client !== 'opencode') JSON.parse(updated);
+  return updated;
+}
+
+function codexBlock(source: string): string | null {
+  const start = source.indexOf(codexStart);
+  const end = source.indexOf(codexEnd);
+  if (start === -1 && end === -1) return null;
+  if (start === -1 || end < start) throw new Error('Malformed Context Machine section in Codex config; preserve and review it first');
+  return source.slice(start, end + codexEnd.length);
+}
+
+function expectedCodexBlock(): string {
+  return `${codexStart}\n[mcp_servers.contextengine]\ncommand = "npx"\nargs = ["-y", "@mhrj/contextengine-mcp"]\n${codexEnd}`;
+}
+
+function sameCodexServer(source: string): boolean {
+  const section = /^\[mcp_servers\.contextengine\]\s*([\s\S]*?)(?=^\[|\s*$)/m.exec(source)?.[1];
+  return !!section && /^command\s*=\s*["']npx["']\s*$/m.test(section) &&
+    /^args\s*=\s*\[\s*["']-y["']\s*,\s*["']@mhrj\/contextengine-mcp["']\s*\]\s*$/m.test(section);
+}
+
+function addCodex(source: string): { text: string; owned: boolean } {
+  const block = codexBlock(source);
+  if (block !== null) {
+    if (block !== expectedCodexBlock()) throw new Error('Context Machine MCP config changed; preserve and review it first');
+    return { text: source, owned: true };
+  }
+  if (sameCodexServer(source)) return { text: source, owned: false };
+  if (/^\[mcp_servers\.contextengine(?:\.|\])|^mcp_servers\s*=/m.test(source))
+    throw new Error('A different contextengine MCP server is already configured in Codex');
+  const text = (source && !source.endsWith('\n') ? source + '\n' : source) + (source ? '\n' : '') + expectedCodexBlock() + '\n';
+  return { text, owned: true };
+}
+
+function removeCodex(source: string): string {
+  const block = codexBlock(source);
+  if (block !== expectedCodexBlock()) return source;
+  const start = source.indexOf(block);
+  const end = start + block.length;
+  return source.slice(0, start).replace(/\n{3,}$/, '\n\n') + source.slice(end).replace(/^\n/, '');
+}
+
+function skillChanges(root: string, client: ComponentClient, sourceRoot: string, state: InstallState, dryRun: boolean): string[] {
+  const desired = collectSkills(sourceRoot);
+  const owned = { ...(state.skills[client] ?? {}) };
+  const changed: string[] = [];
+  for (const [source, content] of desired) {
+    const relative = path.posix.join(skillBase(client), source);
+    const target = safePath(root, relative);
+    const existing = readFile(target);
+    const currentHash = existing === null ? null : hash(existing);
+    const nextHash = hash(content);
+    const previousHash = owned[relative];
+    if (previousHash && currentHash !== previousHash && currentHash !== nextHash)
+      throw new Error('Existing skill was edited; preserve and review it first: ' + relative);
+    if (!previousHash && existing !== null && existing !== content)
+      throw new Error('Existing skill differs; preserve and review it first: ' + relative);
+    if (existing !== content) {
+      changed.push(relative);
+      if (!dryRun) writeFile(target, content);
+      owned[relative] = nextHash;
+    } else if (previousHash) owned[relative] = nextHash;
+  }
+  if (Object.keys(owned).length) state.skills[client] = owned;
+  else delete state.skills[client];
+  return changed;
+}
+
+function componentStatePath(root: string): string {
+  return path.join(root, '.context-machine-components-install.json');
+}
+
+export function installAgentComponents(options: ComponentOptions): string[] {
+  const root = fs.realpathSync(options.cwd);
+  const stateFile = componentStatePath(root);
+  if (fs.lstatSync(stateFile, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('Unsafe Context Machine component state');
+  const state = readState(stateFile);
+  const before = JSON.stringify(state);
+  const preview = JSON.parse(JSON.stringify(state)) as InstallState;
+  const skills = skillChanges(root, options.client, options.skillsRoot, preview, true);
+  const file = mcpPath(root, options.client);
+  const relative = path.relative(root, file).split(path.sep).join('/');
+  safePath(root, relative);
+  const source = readFile(file) ?? (options.client === 'codex' ? '' : '{}\n');
+  const pathKeys = entryPath(options.client);
+  let content = source;
+  let owned = state.mcp[relative]?.owned ?? false;
+  let fileCreated = state.mcp[relative]?.fileCreated ?? !fs.existsSync(file);
+  if (options.client === 'codex') {
+    const result = addCodex(source);
+    content = result.text;
+    owned = state.mcp[relative]?.owned ?? result.owned;
+  } else {
+    const config = parseJsonConfig(source, options.client !== 'opencode');
+    const current = at(config, pathKeys);
+    const record = state.mcp[relative];
+    if (current !== undefined) {
+      if (!equivalent(options.client, current)) throw new Error('A different contextengine MCP server is already configured in ' + relative);
+      if (record?.owned && hash(JSON.stringify(current)) !== record.entryHash)
+        throw new Error('Context Machine MCP config changed; preserve and review it first');
+      owned = record?.owned ?? false;
+    } else {
+      if (record?.owned && record.clients.length) throw new Error('Context Machine MCP config was removed; review before reinstalling');
+      content = updateJson(source, options.client, entryFor(options.client));
+      owned = true;
+    }
+  }
+  if (content !== source) {
+    if (!options.dryRun) writeFile(file, content);
+  }
+  if (!options.dryRun) skillChanges(root, options.client, options.skillsRoot, state, false);
+  const record = state.mcp[relative] ?? { clients: [], owned, entryHash: '', contentHash: '', fileCreated };
+  record.clients = [...new Set([...record.clients, options.client])];
+  record.owned ||= owned;
+  record.fileCreated ||= fileCreated;
+  if (record.owned) record.entryHash = hash(options.client === 'codex'
+    ? expectedCodexBlock() : JSON.stringify(entryFor(options.client)));
+  record.contentHash = hash(content);
+  state.mcp[relative] = record;
+  state.clients = [...new Set([...state.clients, options.client])];
+  const stateChanged = before !== JSON.stringify(state);
+  if (!options.dryRun && stateChanged) writeFile(stateFile, JSON.stringify(state, null, 2) + '\n');
+  return [...skills, ...(content !== source ? [relative] : []), ...(stateChanged ? [path.basename(stateFile)] : [])];
+}
+
+export function uninstallAgentComponents(options: ComponentOptions): string[] {
+  const root = fs.realpathSync(options.cwd);
+  const stateFile = componentStatePath(root);
+  const state = readState(stateFile);
+  const changed: string[] = [];
+  for (const [relative, digest] of Object.entries(state.skills[options.client] ?? {})) {
+    const file = safePath(root, relative);
+    const current = readFile(file);
+    if (current !== null && hash(current) === digest) {
+      changed.push(relative);
+      if (!options.dryRun) fs.unlinkSync(file);
+    }
+  }
+  delete state.skills[options.client];
+  for (const [relative, record] of Object.entries(state.mcp)) {
+    if (!record.clients.includes(options.client)) continue;
+    record.clients = record.clients.filter(client => client !== options.client);
+    if (record.clients.length) continue;
+    if (record.owned) {
+      const file = safePath(root, relative);
+      const source = readFile(file);
+      if (source !== null) {
+        if (relative.endsWith('config.toml')) {
+          if (hash(expectedCodexBlock()) === record.entryHash && codexBlock(source) === expectedCodexBlock()) {
+            changed.push(relative);
+            const next = removeCodex(source);
+            if (!options.dryRun) {
+              if (record.fileCreated && hash(source) === record.contentHash) fs.unlinkSync(file);
+              else writeFile(file, next);
+            }
+          }
+        } else {
+          const client = options.client;
+          const config = parseJsonConfig(source, relative === '.mcp.json');
+          const current = at(config, entryPath(client));
+          if (current !== undefined && hash(JSON.stringify(current)) === record.entryHash) {
+            changed.push(relative);
+            const next = updateJson(source, client, undefined);
+            if (!options.dryRun) {
+              if (record.fileCreated && hash(source) === record.contentHash) fs.unlinkSync(file);
+              else writeFile(file, next);
+            }
+          }
+        }
+      }
+    }
+    delete state.mcp[relative];
+  }
+  state.clients = state.clients.filter(client => client !== options.client);
+  for (const [relative, record] of Object.entries(state.mcp)) {
+    if (!record.clients.length) delete state.mcp[relative];
+  }
+  const empty = state.clients.length === 0 && Object.keys(state.skills).length === 0 && Object.keys(state.mcp).length === 0;
+  if (empty) {
+    if (readFile(stateFile) !== null) changed.push(path.basename(stateFile));
+    if (!options.dryRun) { try { fs.unlinkSync(stateFile); } catch { /* already absent */ } }
+  } else if (!options.dryRun) writeFile(stateFile, JSON.stringify(state, null, 2) + '\n');
+  return changed;
+}
+
+export function doctorAgentComponents(options: ComponentOptions): { ok: boolean; issues: string[] } {
+  const root = fs.realpathSync(options.cwd);
+  const issues: string[] = [];
+  try {
+    for (const [source, content] of collectSkills(options.skillsRoot)) {
+      const relative = path.posix.join(skillBase(options.client), source);
+      if (readFile(safePath(root, relative)) !== content) issues.push('Missing or changed: ' + relative);
+    }
+    const file = mcpPath(root, options.client);
+    const source = readFile(file);
+    if (source === null) issues.push('Missing MCP configuration: ' + path.relative(root, file));
+    else if (options.client === 'codex') {
+      if (codexBlock(source) !== expectedCodexBlock() && !sameCodexServer(source)) issues.push('Missing or changed Codex MCP server');
+    } else if (!equivalent(options.client, at(parseJsonConfig(source, options.client !== 'opencode'), entryPath(options.client)))) {
+      issues.push('Missing or changed ContextEngine MCP server');
+    }
+    return { ok: issues.length === 0, issues };
+  } catch (error) {
+    return { ok: false, issues: [...issues, error instanceof Error ? error.message : 'Invalid component installation'] };
+  }
+}

@@ -19,6 +19,7 @@ import { assertEnrolled, enrollWorkspace, inspectWorkspace } from './workspace.j
 import { assertPrivateHome } from './workspace.js';
 import { legacyMemoryHome, migrateLegacyMemoryHome } from './migration.js';
 import { installRuntime, setupWizard } from './installer.js';
+import { doctorAgentComponents, installAgentComponents, uninstallAgentComponents, type ComponentClient } from './components.js';
 
 function readInput(limit = 8192): Record<string, any> {
   const buffer = Buffer.alloc(limit + 1);
@@ -93,15 +94,23 @@ async function main() {
     const common = { cwd: process.cwd(), node: process.execPath, cli,
       skill: path.join(root, 'skills/context-machine-memory/SKILL.md'), dryRun: values['dry-run'] };
     let result: unknown;
+    const components = { cwd: process.cwd(), client: client as ComponentClient, skillsRoot: path.join(root, 'skills'), dryRun: values['dry-run'] };
+    if (command === 'setup') installAgentComponents({ ...components, dryRun: true });
     if (client === 'copilot') {
       const options = { ...common, client } as const;
-      result = command === 'setup' ? setupCopilotContextMemory(options) : command === 'uninstall' ? uninstallCopilotContextMemory(options) : doctorCopilotContextMemory(options);
+      const memory = command === 'setup' ? setupCopilotContextMemory(options) : command === 'uninstall' ? uninstallCopilotContextMemory(options) : doctorCopilotContextMemory(options);
+      const bundled = command === 'setup' ? installAgentComponents(components) : command === 'uninstall' ? uninstallAgentComponents(components) : doctorAgentComponents(components);
+      result = { memory, bundled };
     } else if (client === 'opencode') {
       const options = { ...common, client } as const;
-      result = command === 'setup' ? setupOpenCodeContextMemory(options) : command === 'uninstall' ? uninstallOpenCodeContextMemory(options) : doctorOpenCodeContextMemory(options);
+      const memory = command === 'setup' ? setupOpenCodeContextMemory(options) : command === 'uninstall' ? uninstallOpenCodeContextMemory(options) : doctorOpenCodeContextMemory(options);
+      const bundled = command === 'setup' ? installAgentComponents(components) : command === 'uninstall' ? uninstallAgentComponents(components) : doctorAgentComponents(components);
+      result = { memory, bundled };
     } else {
       const options: SetupOptions = { ...common, client };
-      result = command === 'setup' ? setupContextMemory(options) : command === 'uninstall' ? uninstallContextMemory(options) : doctorContextMemory(options);
+      const memory = command === 'setup' ? setupContextMemory(options) : command === 'uninstall' ? uninstallContextMemory(options) : doctorContextMemory(options);
+      const bundled = command === 'setup' ? installAgentComponents(components) : command === 'uninstall' ? uninstallAgentComponents(components) : doctorAgentComponents(components);
+      result = { memory, bundled };
     }
     console.log(JSON.stringify(result));
     return;

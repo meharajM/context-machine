@@ -11,7 +11,8 @@ fs.rmSync(dist, { recursive: true, force: true });
 fs.mkdirSync(dist, { recursive: true });
 const cli = path.join(dist, 'build/context-memory/cli.js');
 await build({ entryPoints: [path.join(root, 'src/context-memory/cli.ts')], outfile: cli,
-  bundle: true, platform: 'node', format: 'esm', target: 'node24', legalComments: 'eof' });
+  bundle: true, platform: 'node', format: 'esm', target: 'node24', legalComments: 'eof',
+  alias: { 'jsonc-parser': path.join(root, 'node_modules/jsonc-parser/lib/esm/main.js') } });
 fs.chmodSync(cli, 0o755);
 for (const file of ['skills/context-machine-memory/SKILL.md', 'integrations/opencode/context-memory.js',
   'integrations/opencode/context-machine-memory.md', 'LICENSE']) {
@@ -19,6 +20,12 @@ for (const file of ['skills/context-machine-memory/SKILL.md', 'integrations/open
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.copyFileSync(path.join(root, file), target);
 }
+for (const skill of ['contextengine', 'team-project-memory', 'team-memory-search', 'team-memory-capture', 'team-memory-maintenance']) {
+  const source = skill === 'contextengine' ? path.join(root, 'skills', skill) :
+    path.join(root, 'packages/team-project-memory-skill/skills', skill);
+  fs.cpSync(source, path.join(dist, 'skills', skill), { recursive: true });
+}
 fs.copyFileSync(path.join(root, 'node_modules/zod/LICENSE'), path.join(dist, 'LICENSE-zod'));
+fs.copyFileSync(path.join(root, 'node_modules/jsonc-parser/LICENSE.md'), path.join(dist, 'LICENSE-jsonc-parser'));
 fs.writeFileSync(path.join(dist, 'package.json'), JSON.stringify({ name: manifest.name, version: manifest.version,
   type: 'module', contextMachineRuntime: true }) + '\n');

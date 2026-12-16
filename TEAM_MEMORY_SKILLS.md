@@ -1,6 +1,20 @@
 # Team Project Memory for AI coding agents
 
-Search past debugging work before repeating it. These four Agent Skills help developers keep reusable project decisions and verified fixes in a shared knowledge base. They work independently of the personal handoff CLI and MCP server.
+Search past debugging work before repeating it. These four Agent Skills help developers keep reusable project decisions and verified fixes in a shared knowledge base. The all-in-one Context Machine setup installs them alongside personal handoff hooks and ContextEngine MCP for each selected agent.
+
+## Install all Context Machine components
+
+Run this from the Git project and select the agents to configure:
+
+```sh
+npx --yes @mhrj/context-machine setup
+```
+
+This installs agent skill files and MCP configuration in the worktree. Personal checkpoints and ContextEngine notes remain in separate locations. Neither is automatically published.
+
+## Install only the skills
+
+Use the Skills CLI when you only want these team workflows:
 
 | Skill | Example request |
 | --- | --- |

@@ -7,19 +7,36 @@ import { createInterface } from 'node:readline/promises';
 import { setupContextMemory } from './setup.js';
 import { setupCopilotContextMemory } from './copilot-setup.js';
 import { setupOpenCodeContextMemory } from './opencode-setup.js';
+import { installAgentComponents } from './components.js';
 import { enrollWorkspace, inspectWorkspace } from './workspace.js';
 
 const clients = ['codex', 'claude', 'opencode', 'copilot'] as const;
 type Client = typeof clients[number];
-const runtimeFiles = ['package.json', 'build/context-memory/cli.js', 'skills/context-machine-memory/SKILL.md',
-  'integrations/opencode/context-memory.js', 'integrations/opencode/context-machine-memory.md'];
+function runtimeFiles(root: string): string[] {
+  const files = ['package.json', 'build/context-memory/cli.js', 'skills/context-machine-memory/SKILL.md',
+    'integrations/opencode/context-memory.js', 'integrations/opencode/context-machine-memory.md'];
+  for (const skill of ['contextengine', 'team-project-memory', 'team-memory-search', 'team-memory-capture', 'team-memory-maintenance']) {
+    const directory = path.join(root, 'skills', skill);
+    if (!fs.existsSync(directory)) continue;
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const target = path.join(dir, entry.name);
+        if (entry.isSymbolicLink()) throw new Error('Unsafe bundled skill');
+        if (entry.isDirectory()) walk(target);
+        else if (entry.isFile()) files.push(path.relative(root, target));
+      }
+    };
+    walk(directory);
+  }
+  return files;
+}
 
 // Hooks need a durable path after npx removes its cache.
 export function installRuntime(cli: string, create = true): string {
   const root = path.resolve(path.dirname(cli), '../..');
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   if (manifest.name !== '@mhrj/context-machine' || !manifest.contextMachineRuntime) return cli;
-  const files = runtimeFiles.map(file => [file, fs.readFileSync(path.join(root, file))] as const);
+  const files = runtimeFiles(root).map(file => [file, fs.readFileSync(path.join(root, file))] as const);
   const hash = createHash('sha256');
   for (const [file, content] of files) hash.update(file).update(content);
   const base = path.join(os.homedir(), '.context-machine-cli');
@@ -135,19 +152,41 @@ export async function setupWizard(cli: string, home: string, yes: boolean, dryRu
     } finally { terminal.close(); }
   }
   if (!selected.length) throw new Error('No agents selected. Use setup --client codex|claude|opencode|copilot to choose one');
-  if (dryRun) { console.log('Would enroll ' + workspace.root + ' and configure ' + selected.join(', ')); return; }
+  const skillsRoot = path.resolve(path.dirname(cli), '../../skills');
+  const componentPreviews = new Map(selected.map(client => [client,
+    installAgentComponents({ cwd: workspace.root, client, skillsRoot, dryRun: true })]));
+  if (dryRun) {
+    console.log('Would enroll ' + workspace.root + ' and configure ' + selected.join(', '));
+    for (const client of selected) {
+      const files = componentPreviews.get(client) || [];
+      console.log(`${client}: would install team skills and ContextEngine MCP (${files.length} component files)`);
+    }
+    return;
+  }
   enrollWorkspace(workspace.root, home);
   const common = { cwd: workspace.root, node: process.execPath, cli,
     skill: path.resolve(path.dirname(cli), '../../skills/context-machine-memory/SKILL.md') };
   for (const client of selected) {
+    let memoryInstalled = true;
     try {
       const changes = client === 'copilot' ? setupCopilotContextMemory({ ...common, client }) :
         client === 'opencode' ? setupOpenCodeContextMemory({ ...common, client }) : setupContextMemory({ ...common, client });
       console.log(`${client}: configured (${changes.length} files changed)`);
     } catch (error) {
+      memoryInstalled = false;
       console.error(`${client}: ${error instanceof Error ? error.message : 'setup failed'}`);
       process.exitCode = 1;
     }
+    if (!memoryInstalled) continue;
+    try {
+      const changes = installAgentComponents({ cwd: workspace.root, client, skillsRoot });
+      console.log(`${client}: installed team skills and ContextEngine MCP (${changes.length} files changed)`);
+    } catch (error) {
+      console.error(`${client}: bundled components failed: ${error instanceof Error ? error.message : 'setup failed'}`);
+      process.exitCode = 1;
+    }
   }
+  console.log(process.exitCode ? 'Setup finished with errors; review the messages above and rerun after resolving them.'
+    : 'Personal checkpoints, team skills and ContextEngine MCP are installed for the selected agents.');
   console.log('Review the project hooks and approve them in each agent when prompted.');
 }

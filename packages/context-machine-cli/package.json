@@ -1,6 +1,6 @@
 {
   "name": "@mhrj/context-machine",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local project memory for AI coding agents. Save a task in Codex and resume in OpenCode across Git branches and worktrees.",
   "type": "module",
   "bin": {
@@ -17,6 +17,10 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "dependencies": {
+    "@mhrj/contextengine-mcp": "^0.1.3",
+    "@mhrj/team-project-memory-skill": "^0.2.0"
   },
   "license": "MIT",
   "repository": {
