@@ -1,0 +1,17 @@
+{
+  "name": "@mhrj/context-machine",
+  "version": "0.1.0",
+  "description": "Set up local Context Machine Memory for your coding agents",
+  "type": "module",
+  "bin": { "context-machine": "dist/build/context-memory/cli.js" },
+  "files": ["dist"],
+  "engines": { "node": ">=24" },
+  "scripts": { "prepack": "node ../../scripts/build-context-machine-cli.mjs" },
+  "publishConfig": { "access": "public" },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/meharajM/context-machine.git",
+    "directory": "packages/context-machine-cli"
+  }
+}

@@ -31,6 +31,7 @@
   },
   "scripts": {
     "build": "tsc",
+    "build:cli": "node scripts/build-context-machine-cli.mjs",
     "dev": "tsx watch src/index.ts",
     "lint": "tsc -p tsconfig.typecheck.json",
     "smoke:mcp": "tsx scripts/mcp-smoke.ts",
@@ -109,6 +110,7 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@vitest/coverage-v8": "^3.0.0",
+    "esbuild": "0.28.1",
     "tsx": "^4.0.0",
     "typescript": "^5.7.0",
     "vitest": "^3.0.0"

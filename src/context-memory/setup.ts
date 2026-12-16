@@ -117,16 +117,18 @@ function change(options: SetupOptions, remove: boolean): string[] {
   const state: State | null = fs.existsSync(files.state) ? JSON.parse(fs.readFileSync(files.state, 'utf8')) : null;
   if (state && (!Array.isArray(state.commands) || !state.commands.every(c => typeof c === 'string'))) throw new Error('Invalid installation state');
   if (remove && !state) return [];
-  if (!remove && existing !== null && existing !== source) throw new Error('Existing Context Machine Memory skill differs; preserve and review it first');
-  if (!remove && existingAgent !== null && existingAgent !== agent) throw new Error('Existing Context Machine Memory agent differs; preserve and review it first');
-  if (!remove && state && state.commands.some(cmd => !events.some(event => command(options, event) === cmd))) {
-    throw new Error('Installation path changed; uninstall with the previous paths first');
-  }
-
-  const next = remove ? removeOwned(original, state!.commands) : update(original, options, false);
+  const upgradeSkill = !remove && existing !== null && existing !== source;
+  const upgradeAgent = !remove && existingAgent !== null && existingAgent !== agent;
+  if (upgradeSkill && (!state?.skillHash || digest(existing!) !== state.skillHash))
+    throw new Error('Existing Context Machine Memory skill differs; preserve and review it first');
+  if (upgradeAgent && (!state?.agentHash || digest(existingAgent!) !== state.agentHash))
+    throw new Error('Existing Context Machine Memory agent differs; preserve and review it first');
   const commands = events.map(event => command(options, event));
-  const originalHooks = original.hooks as JsonObject | undefined;
-  const owned = state?.commands ?? commands.filter((cmd, index) => {
+  const moved = !remove && !!state?.commands.some(cmd => !commands.includes(cmd));
+  const base = moved ? removeOwned(original, state!.commands) : original;
+  const next = remove ? removeOwned(original, state!.commands) : update(base, options, false);
+  const originalHooks = base.hooks as JsonObject | undefined;
+  const owned = (moved ? [] : state?.commands) ?? commands.filter((cmd, index) => {
     const groups = originalHooks?.[events[index]];
     return !Array.isArray(groups) || !groups.some(group => object(group) && Array.isArray(group.hooks) &&
       group.hooks.some(h => object(h) && h.type === 'command' && h.command === cmd));
@@ -142,16 +144,17 @@ function change(options: SetupOptions, remove: boolean): string[] {
     }
   }
   const nextState: State = state
-    ? { ...state, agentHash: state.agentHash ?? (existingAgent === null ? digest(agent) : null), commands: [...new Set([...state.commands, ...commands.filter((cmd, index) => {
+    ? { ...state, skillHash: upgradeSkill || existing === null ? digest(source) : state.skillHash,
+      agentHash: upgradeAgent || existingAgent === null ? digest(agent) : state.agentHash, commands: [...new Set([...owned, ...commands.filter((cmd, index) => {
         const groups = originalHooks?.[events[index]];
         return !Array.isArray(groups) || !groups.some(group => object(group) && Array.isArray(group.hooks) &&
           group.hooks.some(h => object(h) && h.type === 'command' && h.command === cmd));
       })])] }
     : { commands: owned, skillHash: existing === null ? digest(source) : null, agentHash: existingAgent === null ? digest(agent) : null, configCreated: !fs.existsSync(files.config) };
   const removeSkill = remove && !!state?.skillHash && existing !== null && digest(existing) === state.skillHash;
-  const addSkill = !remove && existing === null;
+  const addSkill = !remove && (existing === null || upgradeSkill);
   const removeAgent = remove && !!state?.agentHash && existingAgent !== null && digest(existingAgent) === state.agentHash;
-  const addAgent = !remove && existingAgent === null;
+  const addAgent = !remove && (existingAgent === null || upgradeAgent);
   const configChanged = JSON.stringify(original) !== JSON.stringify(next);
   const changes = [
     ...(configChanged ? [files.config] : []),

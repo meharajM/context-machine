@@ -87,13 +87,14 @@ function inspect(o: CopilotSetupOptions) {
 export function setupCopilotContextMemory(o: CopilotSetupOptions): string[] {
   const { root, items, statePath, state, raw } = inspect(o);
   const next: State = { owned: { ...state.owned } };
-  const pending: { file: string; content: string }[] = [];
+  const pending: { file: string; content: string; previous: string | null }[] = [];
   for (const item of items) {
     const file = safeFile(root, item.file);
     const existing = read(file);
-    if (existing !== null && existing !== item.content) throw new Error('Existing or edited file preserved: ' + item.file);
-    if (existing === null) {
-      pending.push({ file, content: item.content });
+    if (existing !== null && existing !== item.content && hash(existing) !== state.owned[item.file])
+      throw new Error('Existing or edited file preserved: ' + item.file);
+    if (existing !== item.content) {
+      pending.push({ file, content: item.content, previous: existing });
       next.owned[item.file] = hash(item.content);
     }
   }
@@ -101,13 +102,16 @@ export function setupCopilotContextMemory(o: CopilotSetupOptions): string[] {
   const changes = pending.map(item => item.file);
   if (raw !== stateContent) changes.push(statePath);
   if (o.dryRun) return changes;
-  const created: string[] = [];
+  const written: typeof pending = [];
   try {
-    for (const item of pending) { write(item.file, item.content, false); created.push(item.file); }
+    for (const item of pending) { write(item.file, item.content, item.previous !== null); written.push(item); }
     if (raw !== stateContent) write(statePath, stateContent, raw !== null);
   } catch (error) {
-    for (const file of created.reverse()) {
-      try { fs.unlinkSync(file); } catch { /* preserve original failure */ }
+    for (const item of written.reverse()) {
+      try {
+        if (item.previous === null) fs.unlinkSync(item.file);
+        else write(item.file, item.previous, true);
+      } catch { /* preserve original failure */ }
     }
     throw error;
   }

@@ -7,7 +7,10 @@ import { redactText } from './redact.js';
 
 export interface Workspace {
   repoId: string;
+  legacyRepoId: string;
+  repoName: string;
   worktreeId: string;
+  worktreeName: string;
   root: string;
   branch: string;
   head: string | null;
@@ -21,6 +24,36 @@ const git = (cwd: string, args: string[]) => execFileSync('git', ['-C', cwd, ...
 
 function optionalGit(cwd: string, args: string[]): string | null {
   try { return git(cwd, args) || null; } catch { return null; }
+}
+
+function repositoryIdentity(root: string, common: string): { repoId: string; repoName: string; legacyRepoId: string } {
+  const legacyRepoId = hash(fs.realpathSync(common));
+  const remote = optionalGit(root, ['remote', 'get-url', 'origin']);
+  let identity: string | undefined;
+  let name: string | undefined;
+  if (remote) {
+    try {
+      const scp = !remote.includes('://') && /^(?:[^@/:]+@)?([^/:]+):(.+)$/.exec(remote);
+      if (scp) {
+        const pathname = scp[2].replace(/^\/+|\/+$/g, '').replace(/\.git$/i, '');
+        if (pathname) { identity = 'remote:' + scp[1].toLowerCase() + '/' + pathname; name = pathname.split('/').at(-1); }
+      } else if (/^(?:https?|ssh|git):\/\//i.test(remote)) {
+        const url = new URL(remote);
+        const pathname = url.pathname.replace(/^\/+|\/+$/g, '').replace(/\.git$/i, '');
+        if (url.hostname && pathname) {
+          const port = url.protocol === 'ssh:' && url.port === '22' ? '' : url.port;
+          identity = 'remote:' + url.hostname.toLowerCase() + (port ? ':' + port : '') + '/' + pathname;
+          name = pathname.split('/').at(-1);
+        }
+      } else if (remote.startsWith('file://') || remote.startsWith('/') || remote.startsWith('.')) {
+        const local = remote.startsWith('file://') ? new URL(remote).pathname : path.resolve(root, remote);
+        identity = 'local:' + fs.realpathSync(local);
+        name = path.basename(local).replace(/\.git$/i, '');
+      }
+    } catch { /* An unavailable remote falls back to the common directory. */ }
+  }
+  const label = (name || path.basename(root)).replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 100);
+  return { repoId: identity ? hash(identity) : legacyRepoId, repoName: label, legacyRepoId };
 }
 
 export function safeRelativePath(file: string): boolean {
@@ -58,14 +91,15 @@ export function inspectWorkspace(cwd: string, paths: string[] = []): Workspace {
   if (!top) throw new Error('Context Machine Memory requires a Git worktree');
   const root = fs.realpathSync(top);
   const common = git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
-  const repoId = hash(fs.realpathSync(common));
+  const identity = repositoryIdentity(root, common);
   const worktreeId = hash(root);
   const branch = optionalGit(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']) ?? '(detached)';
   const head = optionalGit(root, ['rev-parse', '--verify', 'HEAD']);
   if (paths.length > 12) throw new Error('Too many paths');
   const fingerprint: Record<string, string | null> = Object.create(null);
   for (const file of paths) fingerprint[file] = fingerprintFile(root, file);
-  return { repoId, worktreeId, root, branch, head, fingerprint };
+  return { ...identity, worktreeId, worktreeName: path.basename(root).replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 100),
+    root, branch, head, fingerprint };
 }
 
 function inside(parent: string, child: string): boolean {
@@ -146,10 +180,11 @@ export function enrollWorkspace(cwd: string, home: string): Workspace {
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   if (fs.lstatSync(home).isSymbolicLink()) throw new Error('Unsafe Context Machine Memory home');
   const entries = readEnrollments(home);
-  if (!entries.includes(workspace.worktreeId)) {
+  const updated = [...new Set([...entries, workspace.worktreeId, workspace.repoId])];
+  if (updated.length !== entries.length) {
     const temp = path.join(home, 'enrolled-' + process.pid + '-' + Math.random().toString(36).slice(2));
     try {
-      fs.writeFileSync(temp, JSON.stringify([...entries, workspace.worktreeId]), { mode: 0o600, flag: 'wx' });
+      fs.writeFileSync(temp, JSON.stringify(updated), { mode: 0o600, flag: 'wx' });
       fs.renameSync(temp, enrollmentFile(home));
     } finally { try { fs.unlinkSync(temp); } catch { /* already renamed */ } }
   }
@@ -158,5 +193,8 @@ export function enrollWorkspace(cwd: string, home: string): Workspace {
 
 export function assertEnrolled(workspace: Workspace, home: string): void {
   assertPrivateHome(home, workspace.root);
-  if (!readEnrollments(home).includes(workspace.worktreeId)) throw new Error('Workspace not enrolled');
+  const entries = readEnrollments(home);
+  if (entries.includes(workspace.repoId)) return;
+  if (!entries.includes(workspace.worktreeId)) throw new Error('Workspace not enrolled');
+  enrollWorkspace(workspace.root, home);
 }

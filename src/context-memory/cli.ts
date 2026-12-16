@@ -5,16 +5,20 @@ import * as fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import { handleHook } from './hooks.js';
 import { setupContextMemory, uninstallContextMemory, type SetupOptions } from './setup.js';
 import { doctorContextMemory } from './doctor.js';
 import { setupCopilotContextMemory, uninstallCopilotContextMemory, doctorCopilotContextMemory } from './copilot-setup.js';
 import { setupOpenCodeContextMemory, uninstallOpenCodeContextMemory, doctorOpenCodeContextMemory } from './opencode-setup.js';
 import { ContextMemoryStore } from './store.js';
-import { ContextMemoryService, renderCurrentBrief, validateDelta } from './service.js';
+import { ContextMemoryService, renderCurrentBrief, renderStartupRules, validateDelta } from './service.js';
+import { decisionConflicts, describeDecision, isActiveDecision, type ReviewAction } from './decisions.js';
+import { redactText } from './redact.js';
 import { assertEnrolled, enrollWorkspace, inspectWorkspace } from './workspace.js';
 import { assertPrivateHome } from './workspace.js';
 import { legacyMemoryHome, migrateLegacyMemoryHome } from './migration.js';
+import { installRuntime, setupWizard } from './installer.js';
 
 function readInput(limit = 8192): Record<string, any> {
   const buffer = Buffer.alloc(limit + 1);
@@ -34,10 +38,39 @@ async function main() {
   process.umask(0o077);
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { client: { type: 'string' }, session: { type: 'string' }, 'legacy-home': { type: 'string' }, 'dry-run': { type: 'boolean' }, confirm: { type: 'boolean' } },
+    options: { client: { type: 'string' }, session: { type: 'string' }, 'legacy-home': { type: 'string' }, 'dry-run': { type: 'boolean' }, confirm: { type: 'boolean' }, yes: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
   });
   const [command, id] = positionals;
   const home = path.resolve(process.env.CONTEXT_MEMORY_HOME || path.join(os.homedir(), '.context-machine-memory'));
+  if (values.help) {
+    console.log('Context Machine Memory\n\nRun without arguments in a Git project to open setup.\n' +
+      '  setup [--yes] [--dry-run]       Configure detected agents\n' +
+      '  setup --client NAME             Configure one agent after enrollment\n' +
+      '  enroll                          Enroll the current project\n' +
+      '  doctor --client NAME            Inspect an integration\n' +
+      '  uninstall --client NAME         Remove an integration\n' +
+      '  rules | list | resume [ID]      Inspect project memory\n\n' +
+      'Agent names: codex, claude, opencode, copilot');
+    return;
+  }
+  if (((!command && (process.stdin.isTTY || values.yes)) || command === 'setup' || command === 'doctor') && !values['dry-run']) {
+    const cli = fileURLToPath(import.meta.url);
+    const installed = installRuntime(cli, command !== 'doctor');
+    if (installed !== cli) {
+      const child = spawnSync(process.execPath, [installed, ...process.argv.slice(2)], { stdio: 'inherit' });
+      if (child.error) throw child.error;
+      process.exitCode = child.status ?? 1;
+      return;
+    }
+  }
+  if ((!command && (process.stdin.isTTY || values.yes)) || (command === 'setup' && !values.client)) {
+    try { await setupWizard(fileURLToPath(import.meta.url), home, !!values.yes, !!values['dry-run']); }
+    catch (error) {
+      console.error(error instanceof Error ? error.message : 'Setup failed');
+      process.exitCode = 1;
+    }
+    return;
+  }
   if (command === 'migrate') {
     assertPrivateHome(home, process.cwd());
     const result = await migrateLegacyMemoryHome(values['legacy-home'] || legacyMemoryHome(), home);
@@ -79,18 +112,19 @@ async function main() {
     return;
   }
   if (!command || command === 'help') {
-    console.log('context-machine-memory enroll|start|checkpoint|bound|preview [id]|history id|review id|team-draft id decision-id|observations id|resume [id]|list|search|finish id|forget id|migrate [--legacy-home PATH]|setup|doctor|uninstall --client codex|claude|copilot|opencode');
+    console.log('context-machine-memory enroll|start|checkpoint|bound|preview [id]|history id|rules|guidance|review id|team-draft id decision-id|observations id|resume [id]|list|search|finish id|forget id|migrate [--legacy-home PATH]|setup|doctor|uninstall --client codex|claude|copilot|opencode');
     return;
   }
   const workspace = inspectWorkspace(process.cwd());
   assertEnrolled(workspace, home);
-  const scope = { repoId: workspace.repoId, worktreeId: workspace.worktreeId,
+  const scope = { repoId: workspace.repoId, repoName: workspace.repoName, worktreeId: workspace.worktreeId, worktreeName: workspace.worktreeName,
     branch: workspace.branch === '(detached)' ? '(detached):' + workspace.head : workspace.branch };
   const source = { client: values.client || 'cli', sessionId: values.session || 'manual' };
   if (!/^[a-zA-Z0-9_-]{1,40}$/.test(source.client) || !/^[a-zA-Z0-9_.:-]{1,200}$/.test(source.sessionId))
     throw new Error('Invalid session identity');
   const store = new ContextMemoryStore(home);
   try {
+    store.adoptRepo(workspace.legacyRepoId, workspace.repoId, workspace.repoName);
     const service = new ContextMemoryService(store);
     let result: unknown;
     switch (command) {
@@ -127,7 +161,8 @@ async function main() {
         if (!id || !decisionId) throw new Error('Task and decision IDs required');
         const task = store.getTask(scope, id);
         const decision = task?.decisionHistory?.find(d => d.id === decisionId && d.status === 'accepted');
-        if (!decision || !decision.reason || task?.decisionHistory?.some(d => d.status === 'proposed' && d.replaces === decision.id))
+        if (!decision || !decision.reason || store.projectRules(scope).some(d => d.status === 'proposed' &&
+          decisionConflicts(d, [decision]).length > 0))
           throw new Error('Accepted undisputed decision with rationale required');
         result = { status: 'candidate', scope: decision.topic, choice: decision.choice, reason: decision.reason,
           reviewRequired: true };
@@ -142,8 +177,16 @@ async function main() {
         if (!id) throw new Error('Task ID required');
         const task = store.getTask(scope, id);
         if (!task) throw new Error('Task unavailable');
-        result = (task.decisionHistory ?? []).map(({ id, topic, choice, reason, replaces, status, reviewedAt }) =>
-          ({ id, topic, choice, reason, replaces, status, reviewedAt }));
+        result = (task.decisionHistory ?? []).map(d => ({ ...describeDecision(d), replaces: d.replaces, reviewedAt: d.reviewedAt }));
+        break;
+      }
+      case 'rules': {
+        result = { project: { name: workspace.repoName, id: workspace.repoId },
+          rules: store.projectRules(scope).filter(d => isActiveDecision(d) || d.status === 'proposed').map(describeDecision) };
+        break;
+      }
+      case 'guidance': {
+        result = renderStartupRules(scope, store, workspace.root, process.cwd());
         break;
       }
       case 'bound': {
@@ -162,25 +205,33 @@ async function main() {
         const task = store.getTask(scope, id);
         const pending = task?.decisionHistory?.filter(d => d.status === 'proposed') ?? [];
         if (!task || !pending.length) throw new Error('No proposals');
+        const rules = store.projectRules(scope);
+        const conflicts = pending.map(d => decisionConflicts(d, rules));
         // Read the response directly from the terminal. This is a convenience
         // confirmation, not authentication against processes owned by this user.
         const tty = fs.openSync('/dev/tty', 'r+');
         try {
           const safe = (s: string) => s.replace(/[\x00-\x1f\x7f]/g, ' ');
           const menu = pending.map((d, i) => {
-            const old = task.decisionHistory?.find(x => x.id === d.replaces);
+            const describe = (rule: typeof d) => {
+              const info = describeDecision(rule);
+              return safe(info.choice + ' | scope ' + JSON.stringify(info.appliesTo) +
+                (info.origin ? ' | branch ' + info.origin.branch + ', worktree ' + info.origin.worktree : ''));
+            };
             const evidence = (d.evidenceRecords ?? []).map(e => e.kind + ' ' + JSON.stringify(e.payload)).join(' | ');
-            return `${i + 1}. ${safe(d.topic)} — ${safe(d.choice)}${d.reason ? ' (' + safe(d.reason) + ')' : ''}` +
-              (old ? '\n   Replaces ' + safe(old.choice) : '') + (evidence ? '\n   Evidence ' + safe(evidence) : '');
+            return `${i + 1}. ${safe(d.topic)} — ${describe(d)}${d.reason ? ' (' + safe(d.reason) + ')' : ''}` +
+              conflicts[i].map(old => '\n   Conflicts with ' + describe(old)).join('') +
+              (evidence ? '\n   Evidence ' + safe(evidence) : '');
           }).join('\n');
-          fs.writeSync(tty, `Task ${task.id} revision ${task.revision}\n${menu}\nSelect number and accept or reject (blank cancels): `);
+          fs.writeSync(tty, `Task ${task.id} revision ${task.revision}\n${menu}\nSelect number and accept, reject, override or keep-both (blank cancels). Override supersedes the listed rules in their full scope: `);
           const buffer = Buffer.alloc(128);
           const count = fs.readSync(tty, buffer, 0, buffer.length, null);
-          const answer = /^(\d+) (accept|reject)$/.exec(buffer.subarray(0, count).toString('utf8').trim());
+          const answer = /^(\d+) (accept|reject|override|keep-both)$/.exec(buffer.subarray(0, count).toString('utf8').trim());
           if (!answer) { result = { cancelled: true }; break; }
           const decision = pending[Number(answer[1]) - 1];
           if (!decision) throw new Error('Invalid selection');
-          const updated = store.reviewDecision(scope, id, task.revision, decision.id, answer[2] as 'accept' | 'reject');
+          const updated = store.reviewDecision(scope, id, task.revision, decision.id, answer[2] as ReviewAction,
+            conflicts[Number(answer[1]) - 1].map(d => d.id));
           result = { id, revision: updated.revision };
         } finally { fs.closeSync(tty); }
         break;
@@ -198,6 +249,8 @@ async function main() {
         if (typeof query !== 'string' || query.length > 200) throw new Error('Invalid query');
         result = service.list(scope).filter(task => task.snapshot.goal.toLowerCase().includes(query.toLowerCase())).slice(0, 50).map(task => ({
         id: task.id, title: task.snapshot.goal, state: task.state, revision: task.revision, updatedAt: task.updatedAt,
+        savedFrom: { branch: redactText(task.lastScope?.branch ?? task.scope.branch),
+          worktree: redactText(task.lastScope?.worktreeName ?? task.scope.worktreeName ?? task.scope.worktreeId.slice(0, 12)) },
       })); break;
       }
       case 'finish': if (!id) throw new Error('Task ID required'); { const task = service.finish(scope, id); result = { id: task.id, revision: task.revision, state: task.state }; } break;

@@ -65,6 +65,9 @@ export default {
     });
     await ctx.session.hook('context', async event => {
       if (event.agent === 'context-machine-memory' || !await isRoot(event.sessionID)) return;
+      const guidance = (await run(['guidance', '--client', 'opencode', '--session', event.sessionID]))?.trim();
+      if (guidance?.startsWith('Project memory, stored guidance.') && !event.system.some(item => item.text === guidance))
+        event.system.push({ type: 'text', text: guidance });
       // Initial CLI prompts can be admitted before the project plugin activates.
       const user = event.messages?.findLast(message => message.role === 'user');
       const text = typeof user?.content === 'string' ? user.content :

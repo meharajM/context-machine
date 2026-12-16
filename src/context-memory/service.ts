@@ -1,9 +1,10 @@
 import { z } from 'zod/v4';
+import * as path from 'node:path';
 import { redactText } from './redact.js';
 import { safeRelativePath, inspectWorkspace, fingerprintFile } from './workspace.js';
 import { ContextMemoryStore, type Scope, type Source, type Snapshot, type Delta, type Task } from './store.js';
-import { renderBrief } from './brief.js';
-import { validateProposals } from './decisions.js';
+import { renderBrief, renderProjectRules } from './brief.js';
+import { decisionApplies, isActiveDecision, validateProposals } from './decisions.js';
 
 const prose = z.string().trim().min(1).max(400);
 const lines = z.array(prose).max(5);
@@ -51,13 +52,17 @@ export class ContextMemoryService {
     return task?.state === 'finished' ? undefined : task;
   }
 
-  resume(scope: Scope, source: Source, id?: string): { task?: Task; choices?: { id: string; title: string }[]; count?: number } {
+  resume(scope: Scope, source: Source, id?: string): { task?: Task; choices?: { id: string; title: string; branch: string; worktree: string }[]; count?: number } {
     let task = id ? this.store.getTask(scope, id) : this.store.getBinding(scope, source);
     if (id && (!task || task.state === 'finished')) throw new Error('Task unavailable');
     if (task?.state === 'finished') task = undefined;
     if (!task) {
       const candidates = this.store.listTasks(scope).filter(t => t.state !== 'finished');
-      if (candidates.length > 1) return { choices: candidates.slice(0, 3).map(t => ({ id: t.id, title: redactText(t.snapshot.goal).slice(0, 80) })), count: candidates.length };
+      if (candidates.length > 1) return { choices: candidates.slice(0, 3).map(t => {
+        const saved = t.lastScope ?? t.scope;
+        return { id: t.id, title: redactText(t.snapshot.goal).slice(0, 80), branch: redactText(saved.branch),
+          worktree: redactText(saved.worktreeName || saved.worktreeId.slice(0, 12)) };
+      }), count: candidates.length };
       task = candidates[0];
     }
     if (task) this.store.bind(scope, task.id, source);
@@ -70,6 +75,20 @@ export class ContextMemoryService {
 }
 
 export { renderBrief };
+
+function applicableRules(scope: Scope, store: ContextMemoryStore, root: string, cwd: string, task?: Task) {
+  const relative = path.relative(root, path.resolve(cwd)).split(path.sep).join('/');
+  const context = { worktreeId: scope.worktreeId, branch: scope.branch, taskId: task?.id ?? '',
+    paths: [...(task?.snapshot.paths ?? []), ...(relative ? [relative] : [])] };
+  return store.projectRules(scope).filter(d =>
+    (isActiveDecision(d) || d.status === 'proposed') && decisionApplies(d, context));
+}
+
+export function renderStartupRules(scope: Scope, store: ContextMemoryStore, root: string, cwd: string): string {
+  const hasPathRules = store.projectRules(scope).some(d =>
+    (isActiveDecision(d) || d.status === 'proposed') && d.appliesTo?.kind === 'path');
+  return renderProjectRules(applicableRules(scope, store, root, cwd), hasPathRules);
+}
 
 export function renderCurrentBrief(task: Task, store: ContextMemoryStore, cwd: string): string {
   const current = inspectWorkspace(cwd, task.snapshot.paths ?? []);
@@ -91,7 +110,11 @@ export function renderCurrentBrief(task: Task, store: ContextMemoryStore, cwd: s
       paths.every(([p, hash]) => hash !== null && safeRelativePath(p) && fingerprintFile(current.root, p) === hash);
     return { name: c.name, result: c.result, freshness: fresh ? 'tracked files unchanged' : 'historical or unknown' };
   });
+  const scope = { ...task.scope, worktreeId: current.worktreeId,
+    branch: current.branch === '(detached)' ? '(detached):' + current.head : current.branch,
+  };
+  const rules = applicableRules(scope, store, current.root, cwd, task);
   return renderBrief(task, drift, display, observations.length ? {
     pending: observations.length, incomplete: observations.some(o => o.kind === 'capture_incomplete'),
-  } : undefined);
+  } : undefined, rules);
 }

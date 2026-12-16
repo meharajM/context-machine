@@ -1,6 +1,6 @@
 # Context Machine Memory
 
-Context Machine Memory stores private task checkpoints on this machine and lets Codex, Claude Code, GitHub Copilot and OpenCode resume work in an enrolled Git worktree. It uses Node 24 with built-in SQLite. Existing ContextEngine MCP and team skills remain available separately.
+Context Machine Memory stores private task checkpoints on this machine and lets Codex, Claude Code, GitHub Copilot and OpenCode resume work across an enrolled Git project. It uses Node 24 with built-in SQLite. Existing ContextEngine MCP and team skills remain available separately.
 
 ## Try a manual handoff
 
@@ -20,7 +20,7 @@ context-machine-memory resume TASK_ID
 context-machine-memory finish TASK_ID
 ```
 
-For multiple open tasks, resume with the selected ID. Use `context-machine-memory list` to inspect the current worktree. Deletion requires `context-machine-memory forget TASK_ID --confirm`. Set `CONTEXT_MEMORY_HOME` to a private directory for isolated testing.
+For multiple open tasks, resume with the selected ID. Use `context-machine-memory list` to inspect tasks across the project. Each entry identifies its last saved branch and worktree. Deletion requires `context-machine-memory forget TASK_ID --confirm`. Set `CONTEXT_MEMORY_HOME` to a private directory for isolated testing.
 
 ## Agent setup
 
@@ -108,3 +108,28 @@ Use `observations TASK_ID` to inspect pending evidence. Include an `acknowledged
 Use `preview TASK_ID` to inspect the current brief without binding a session. Use `history TASK_ID` for decision IDs and previous statuses. Run `review TASK_ID` in your terminal to accept or reject a pending proposal. The command reads directly from the terminal and checks the revision when saving. This confirmation is a local convenience and cannot authenticate you against other processes running as your user. Agents should never run the review command on your behalf. Review a pending correction before relying on the affected choice.
 
 For a reusable accepted decision with a reason, `team-draft TASK_ID DECISION_ID` prints a candidate for review. Check its scope and content before following the team-memory capture workflow. It creates no shared file and publishes nothing. Pattern-based redaction can miss sensitive text.
+
+## Project instructions across branches
+
+The normalized `origin` remote identifies the project across local clones and worktrees. Without a usable remote, the Git common directory identifies the project. Existing directory-based records are adopted when the original checkout is opened. Changing the remote changes the project identity. Enroll once with `context-machine-memory enroll`.
+
+Use `context-machine-memory rules` to see active and pending instructions, their scope and their source branch and worktree. Instructions are project-wide by default. Agents can explicitly scope an instruction to a branch, worktree, task or repository-relative path. Path rules should be checked for the target file before editing.
+
+For example, an agent can include this in a checkpoint:
+
+```json
+{
+  "proposals": [
+    {
+      "kind": "instruction",
+      "topic": "dependency-policy",
+      "choice": "Use existing dependencies only",
+      "appliesTo": { "kind": "project" }
+    }
+  ]
+}
+```
+
+Place `proposals` alongside `id`, `revision`, `eventId` and `delta`. An explicit instruction with no detected conflict is recorded as agent-reported. When the same topic has a different active choice in an overlapping scope, the new instruction remains pending. The agent should show both instructions and their sources, then ask whether to override or keep both. Run `context-machine-memory review TASK_ID` yourself and select `N override` or `N keep-both`. Override supersedes all listed conflicting rules in their full scope. Keep-both preserves both; agents should show both when the conflict is relevant and ask before taking an action that cannot satisfy both.
+
+Conflict detection depends on the agent assigning the same topic to related instructions. Review `rules` if an instruction appears missing or mislabeled. Finishing a task preserves its rules. Forgetting a task also deletes the rules originally stored with it. Local processes running as your user can access the store.

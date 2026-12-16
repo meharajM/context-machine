@@ -6,7 +6,7 @@
 
 ## Implementation status
 
-**Implemented.** The local CLI uses SQLite schema v3, with transactional migration from v2, scoped observations, revision-checked proposals and local review, and a read-only preview. Decisions and supporting evidence are retained in the task body independently of snapshot rotation. A correction suppresses the old choice until reviewed. OpenCode records recognized test targets separately. A capture overflow leaves a warning. Team drafting produces a local candidate only.
+**Implemented.** The local CLI uses SQLite schema v4, with transactional migration, project-wide rule storage, scoped observations, revision-checked proposals and local review, and a read-only preview. Decisions and supporting evidence survive snapshot rotation. Conflicting instructions require a choice between override and keep-both. This change has not been tested yet. OpenCode records recognized test targets separately. A capture overflow leaves a warning. Team drafting produces a local candidate only.
 
 **Verification.** The automated suite, build and package smoke checks pass. A disposable Codex CLI → OpenCode free-model → Codex run preserved a corrected choice in the stored brief. Both approvals were simulated through a terminal. Interactive review, preview and local team drafting also passed in a disposable PTY. The model’s final answer was not scored. Earlier plain-checkpoint host results are recorded in the [usage guide](docs/personal-context-memory.md).
 
@@ -18,7 +18,7 @@
 
 ## 1. The experience to deliver
 
-Switch between Codex CLI and OpenCode in the same enrolled worktree, type **continue where I left off**, and have the new agent take the next safe action. Use this pair first because both directions have already worked with plain checkpoints. Apply the same tests separately to Copilot CLI, VS Code Copilot, Claude Code and Codex Desktop. Ordinary unrelated chats receive no task content.
+Switch between Codex CLI and OpenCode in the same enrolled Git project, type **continue where I left off**, and have the new agent take the next safe action. Use this pair first because both directions have already worked with plain checkpoints. Apply the same tests separately to Copilot CLI, VS Code Copilot, Claude Code and Codex Desktop. Ordinary unrelated chats receive no task content.
 
 Use one private store across projects on this Mac. The default path requires no account, external memory provider, background server, inference, embeddings, transcript archive or changes to native memory settings. An agent using a hosted model can send any retrieved text to its provider. Keep a project allowlist and enable each destination client explicitly. Sharing a selected project learning is a separate opt-in action after the personal workflow works.
 
@@ -61,7 +61,7 @@ Use a schema version and transactional migrations. Enable foreign keys, WAL and 
 | Decision | Stable task-local ID, topic, choice, optional reason, rejected alternatives, status, source references, revision and optional predecessor ID |
 | Review | Exact decision ID, task revision and content digest, action, trusted source and time. A review applies only to that version and scope. |
 
-Derive repository ID from the canonical Git common directory, worktree ID from its real top-level path. Hash machine paths locally. Support unborn HEAD. Limit this iteration to enrolled Git worktrees. Distinct clones stay separate. A branch switch, worktree change or detached HEAD mismatch requires a fresh selection within the new scope. Treat moves and renames as a manual rebind. Recheck scope before every read and write.
+Derive the project ID from the normalized origin remote, falling back to the canonical Git common directory when no usable remote exists. Store memory outside the repository. Retain the worktree ID and branch as provenance. Project-wide instructions apply across clones, branches and worktrees; explicit branch, worktree, task and path scopes narrow applicability. Adopt old directory-based records when their original checkout opens. Recheck enrollment and project identity before every read and write.
 
 **Selection order** — explicit in-scope ID, matching session binding, then exactly one compatible open or blocked task on an explicit resume request. For multiple matches return at most three IDs and safe titles with a count. If none match, report no compatible checkpoint on explicit request only. Never resume finished tasks automatically. Starting unrelated work must not replace the bound task. Use an explicit new-task action. Child agents cannot overwrite a parent binding.
 
@@ -99,17 +99,16 @@ Record a decision when it changes the next action, rules out an approach, affect
 
 **Decision lifecycle**
 
-Use `proposed`, `accepted`, `rejected` and `superseded` as the stored statuses. A dispute is a pending correction linked to an accepted record. A dismissed correction leaves the original choice active. A separate open question has no implied choice.
+Use `proposed`, `recorded`, `accepted`, `rejected` and `superseded` statuses. A nonconflicting explicit instruction can be recorded as agent-reported. Other choices remain proposals until local review.
 
-1. Store a proposal with a service-assigned ID and task-local topic. Link only evidence that exists in the same task. A question, a plan, silence, a test pass or a child agent's assertion cannot accept it.
-2. A verified user choice can resolve a proposal as accepted or rejected, or directly record a decision. A correction names the active predecessor. In one transaction accept the replacement, mark its predecessor superseded and advance the task revision. Preserve the reason and predecessor link for later inspection. Keep unrelated choices intact.
-3. Permit one active accepted choice per task and topic. Reject stale reviews, conflicting replacements, cross-task references and cycles. If two choices may conflict but the target is unclear, retain both as unresolved evidence and ask one focused question before an affected action. Never resolve ambiguity by timestamp or model confidence.
-4. A reported correction without verifiable user input flags the affected choice as disputed. Suppress that choice as guidance until resolved. Current user instructions and repository policy always take priority. A stored approval never authorizes command execution, publication or destructive actions.
-5. On resume show current choices, reasons, material rejected alternatives and unresolved blockers. Keep superseded detail available on demand. If a correction invalidates a next step, regenerate it from remaining verified evidence or ask for clarification. Preserve historical facts about failed attempts.
+1. Reuse a stable topic for instructions about the same subject. Check active project rules and overlapping scopes. A question, test pass or child agent assertion cannot establish user approval.
+2. When a new instruction conflicts, preserve it as a proposal. Show the user both instructions and their source branches and worktrees. Ask whether to override or keep both. Review applies the choice against the displayed conflicts and revision in one transaction.
+3. Override supersedes the listed rules in their full scope. Keep-both preserves both and displays the conflict when relevant. Ask before an action that cannot satisfy both. Current user instructions and repository policy take priority.
+4. Keep unrelated rules intact. Preserve historical choices and rationale for inspection. Never infer approval from timestamps or model confidence.
 
 ### Storage and replay
 
-- Migrate schema v2 transactionally. Preserve tasks, bindings, revisions, receipts and pending recovery paths. Keep the existing `events` table for retries. Persist sanitized observations with task-scoped references and cascading deletion. Retain decision history in the task body. Refuse unknown schema versions. Test rollback and reopen.
+- Migrate schema v2 transactionally. Preserve tasks, bindings, revisions, receipts and pending recovery paths. Keep the existing `events` table for retries. Persist sanitized observations with task-scoped references and cascading deletion. Retain project rules in a separate indexed table with task-linked history. Preserve old decisions as task-scoped records during migration. Refuse unknown schema versions. Test rollback and reopen.
 - Validate and redact paths **before** fingerprinting, enqueueing or forwarding. Drop paths altered by redaction. Never index raw keys. Unbound observations stay private to the source session until an explicit task selection. Bound their lifetime and count, report overflow and never attach by recency.
 - Require a stable event ID and expected revision for new decision writes. Compare retries against the normalized request and source, excluding fresh filesystem state. Return the original committed receipt on an identical retry. Reusing the ID with changed content fails. Reject stale new writes and reload before merging.
 - Hooks append bounded, sanitized observations to SQLite before reporting capture. Drain them at the next milestone or idle event. A short-lived local worker can batch outstanding work without a permanent server. On interruption, resume uses the last committed state plus pending warnings immediately. If a pending correction affects a choice, flag it before returning guidance. If storage fails, show capture as incomplete.

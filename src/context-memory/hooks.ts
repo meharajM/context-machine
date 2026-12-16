@@ -6,7 +6,7 @@ import { parseCodexHook, formatCodexHook } from './adapters/codex.js';
 import { parseCopilotHook, formatCopilotHook, isCopilotResumeStart } from './adapters/copilot.js';
 import { assertEnrolled, inspectWorkspace, safeRelativePath } from './workspace.js';
 import { ContextMemoryStore } from './store.js';
-import { renderCurrentBrief, ContextMemoryService, renderBrief } from './service.js';
+import { renderCurrentBrief, renderStartupRules, ContextMemoryService } from './service.js';
 import type { Scope } from './store.js';
 
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -93,19 +93,23 @@ export function handleHook(client: string, event: string, input: unknown, home: 
   if (!start && !resume && !edit && !promptResume && !(copilotPrompt && hasPending) && !deliverPending) return '';
   const workspace = inspectWorkspace(hook.cwd);
   assertEnrolled(workspace, home);
-  const scope = { repoId: workspace.repoId, worktreeId: workspace.worktreeId,
+  const scope = { repoId: workspace.repoId, repoName: workspace.repoName, worktreeId: workspace.worktreeId, worktreeName: workspace.worktreeName,
     branch: workspace.branch === '(detached)' ? '(detached):' + workspace.head : workspace.branch };
   let directive = '';
   if (start) {
     if (!validSession(hook.sessionId)) return '';
     directive = 'At session start, launch the context-machine-memory subagent in background when supported, before running any Context Machine Memory commands. Delegate Context Machine Memory skill and checkpoint tool calls to it. Send concise goals, decisions, checks and next actions at milestones. Do not copy transcripts or secrets. Continue the main task without waiting for receipts. Include these exact CLI arguments in the subagent prompt --client ' + client + ' --session ' + hook.sessionId + '. Never inspect environment variables for session identity. Parent client: ' + client + '. Parent session: ' + hook.sessionId + '.';
-    if (!copilotResume) {
-      return (client === 'copilot' ? formatCopilotHook : client === 'codex' ? formatCodexHook : formatClaudeHook)(event, directive);
-    }
   }
   const source = { client, sessionId: hook.sessionId };
   const store = new ContextMemoryStore(home);
   try {
+    store.adoptRepo(workspace.legacyRepoId, workspace.repoId, workspace.repoName);
+    if (start) {
+      const rules = renderStartupRules(scope, store, workspace.root, hook.cwd);
+      if (rules) directive += '\n\n' + rules;
+      if (!copilotResume)
+        return (client === 'copilot' ? formatCopilotHook : client === 'codex' ? formatCodexHook : formatClaudeHook)(event, directive);
+    }
     if (copilotPrompt) {
       const previous = hasPending ? consumePending(pending, scope) : undefined;
       if (!promptResume || previous === 'delivered:' + digest(hook.prompt)) return '';

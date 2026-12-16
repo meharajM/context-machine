@@ -58,7 +58,7 @@ function change(options: Options, remove: boolean): string[] {
     throw new Error('Invalid OpenCode installation state');
   const next: State = { ...previous };
   const changes: string[] = [];
-  const pending: { file: string; content: string }[] = [];
+  const pending: { file: string; content: string; previous: string | null }[] = [];
   for (const [relative, expected] of Object.entries(content)) {
     const file = path.join(root, relative);
     const existing = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
@@ -68,9 +68,9 @@ function change(options: Options, remove: boolean): string[] {
         changes.push(file);
         delete next[relative];
       }
-    } else if (existing === null) {
+    } else if (existing === null || (existing !== expected && hash(existing) === previous[relative])) {
       changes.push(file);
-      pending.push({ file, content: expected });
+      pending.push({ file, content: expected, previous: existing });
       next[relative] = hash(expected);
     } else if (existing !== expected) {
       throw new Error('Existing OpenCode file differs; preserve and review it first');
@@ -86,12 +86,17 @@ function change(options: Options, remove: boolean): string[] {
       else if (fs.existsSync(stateFile)) fs.unlinkSync(stateFile);
     }
   } else {
-    const created: string[] = [];
+    const written: typeof pending = [];
     try {
-      for (const item of pending) { write(item.file, item.content); created.push(item.file); }
+      for (const item of pending) { write(item.file, item.content, item.previous !== null); written.push(item); }
       if (stateChanged) write(stateFile, JSON.stringify(next, null, 2) + '\n', fs.existsSync(stateFile));
     } catch (error) {
-      for (const file of created.reverse()) { try { fs.unlinkSync(file); } catch { /* preserve failure */ } }
+      for (const item of written.reverse()) {
+        try {
+          if (item.previous === null) fs.unlinkSync(item.file);
+          else write(item.file, item.previous, true);
+        } catch { /* preserve failure */ }
+      }
       throw error;
     }
   }

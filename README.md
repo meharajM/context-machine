@@ -14,6 +14,24 @@ Pick up coding work in another AI agent. Context Machine Memory keeps short task
 
 ### Install
 
+From the Git project where you want to use your agents, run
+
+```sh
+npx @mhrj/context-machine
+```
+
+The setup wizard detects Codex, Claude Code, OpenCode and Copilot. Press Enter to configure all detected agents, or select numbers from the menu. VS Code Copilot is detected through the editor CLI or its extension directory. Setup enrolls the project and installs the selected hooks and skills in the current worktree. Review the hooks and approve project trust in each agent when prompted.
+
+For noninteractive setup, use `npx @mhrj/context-machine setup --yes`. To select one integration, use `npx @mhrj/context-machine setup --client codex` after `npx @mhrj/context-machine enroll`. Supported client names are `codex`, `claude`, `opencode` and `copilot`. Setup currently supports macOS and Linux.
+
+The CLI copies its runtime to `~/.context-machine-cli` so installed hooks continue working after the npm cache is cleared. Memory stays in `~/.context-machine-memory`. Run the wizard in each worktree that needs hooks. To inspect or remove a setup, use `npx @mhrj/context-machine doctor --client codex` or `npx @mhrj/context-machine uninstall --client codex`.
+
+**Release status** — The standalone npm package is prepared in this checkout and must be published before the `npx` command works from the registry. To use the current checkout immediately, follow the source installation below.
+
+A local package is available after `npm run build:cli` and `npm pack ./packages/context-machine-cli`. From your target project, run `npx /absolute/path/to/mhrj-context-machine-0.1.0.tgz`.
+
+### Install from source
+
 You need Git, Node.js 24 or newer, and an AI coding agent such as Codex or OpenCode.
 
 ```sh
@@ -25,6 +43,8 @@ CM="$(pwd)/build/context-memory/cli.js"
 ```
 
 Keep this terminal open so `CM` remains set. Go to the Git project you want to use, then enroll it and preview the setup.
+
+To use the interactive installer from this checkout, run `npm run build:cli` here, then from your target project run `node /absolute/path/to/context-machine/packages/context-machine-cli/dist/build/context-memory/cli.js`. The release package is in `packages/context-machine-cli`.
 
 ```sh
 cd /path/to/your/git-project
@@ -45,7 +65,7 @@ For OpenCode, GitHub Copilot or Claude Code, replace `codex` in the setup and do
 ### Use it
 
 1. Start a coding task in your agent. Ask it to save progress at a milestone if it has not saved automatically.
-2. Open another agent in the **same Git worktree** and say **“Continue where I left off.”**
+2. Open another agent in the **same Git project** and say **“Continue where I left off.”** Branches and worktrees share project memory.
 3. Check the brief and current files. If several tasks are open, select the one you want.
 
 To inspect or resume manually
@@ -64,6 +84,8 @@ If nothing was saved, create a checkpoint manually. Replace `TASK_ID` and `revis
 printf '%s' '{"goal":"Fix retry handling"}' | node "$CM" start
 printf '%s' '{"id":"TASK_ID","revision":1,"eventId":"retry-1","delta":{"done":["Found the failure"],"next":"Run retry tests"}}' | node "$CM" checkpoint
 ```
+
+Run `node "$CM" rules` to see project instructions and their source branch and worktree. When instructions conflict, review can override the old rules or keep both. Agents should show both whenever the conflict is relevant.
 
 Memory stays on your machine by default in `~/.context-machine-memory`. Your agent may send retrieved context to its model provider. Keep secrets out of checkpoints. To remove an integration, run `node "$CM" uninstall --client codex`. This leaves your saved tasks intact.
 

@@ -4,9 +4,9 @@ import { type Stats, chmodSync, lstatSync, mkdirSync, realpathSync } from 'node:
 import { join } from 'node:path';
 import { safeRelativePath } from './workspace.js';
 import { redactText } from './redact.js';
-import { addProposals, resolveDecision, validateProposals, type Decision, type Proposal } from './decisions.js';
+import { addProposals, decisionConflicts, resolveDecision, validateProposals, type Decision, type Proposal, type ReviewAction } from './decisions.js';
 
-export type Scope = { repoId: string; worktreeId: string; branch: string };
+export type Scope = { repoId: string; repoName?: string; worktreeId: string; worktreeName?: string; branch: string };
 export type Source = { client: string; sessionId: string };
 export type Snapshot = {
   goal: string;
@@ -23,6 +23,7 @@ export type Delta = Partial<Snapshot>;
 export type Task = {
   id: string;
   scope: Scope;
+  lastScope?: Scope;
   revision: number;
   state: 'open' | 'blocked' | 'finished';
   snapshot: Snapshot;
@@ -66,7 +67,7 @@ export class ContextMemoryStore {
       this.db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=2000; PRAGMA journal_mode=WAL;');
       this.transaction(() => {
         const version = this.db.prepare('PRAGMA user_version').get() as { user_version: number };
-        if (version.user_version > 3) throw new Error('Unsupported Context Machine Memory database version');
+        if (version.user_version > 4) throw new Error('Unsupported Context Machine Memory database version');
         if (version.user_version === 0) this.db.exec(`
           CREATE TABLE tasks (id TEXT PRIMARY KEY, scope TEXT NOT NULL, body TEXT NOT NULL);
           CREATE INDEX tasks_scope ON tasks(scope);
@@ -97,6 +98,30 @@ export class ContextMemoryStore {
           }
           this.db.exec('DELETE FROM recovery; PRAGMA user_version=3;');
         }
+        if (version.user_version < 4) {
+          this.db.exec(`
+            ALTER TABLE tasks ADD COLUMN project TEXT;
+            CREATE INDEX tasks_project ON tasks(project);
+            CREATE TABLE project_rules (id TEXT PRIMARY KEY, project TEXT NOT NULL,
+              task TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE, topic TEXT NOT NULL, body TEXT NOT NULL);
+            CREATE INDEX project_rules_project ON project_rules(project, topic);
+            CREATE INDEX project_rules_task ON project_rules(task);
+          `);
+          const tasks = this.db.prepare('SELECT body FROM tasks').all() as Row[];
+          const insert = this.db.prepare('INSERT INTO project_rules(id,project,task,topic,body) VALUES(?,?,?,?,?)');
+          for (const row of tasks) {
+            const task = JSON.parse(row.body) as Task;
+            this.db.prepare('UPDATE tasks SET project=? WHERE id=?').run(task.scope.repoId, task.id);
+            for (const decision of task.decisionHistory ?? []) {
+              const rule = { ...decision, appliesTo: decision.appliesTo ?? { kind: 'task' as const }, origin: decision.origin ?? {
+                worktreeId: task.scope.worktreeId, worktreeName: task.scope.worktreeName,
+                branch: task.scope.branch, taskId: task.id,
+              } };
+              insert.run(rule.id, task.scope.repoId, task.id, rule.topic, encode(rule));
+            }
+          }
+          this.db.exec('PRAGMA user_version=4;');
+        }
       });
     } catch (error) {
       db?.close();
@@ -120,20 +145,73 @@ export class ContextMemoryStore {
     }
   }
 
+  // Adopt the old directory based identity when this checkout first opens the store.
+  adoptRepo(previous: string, current: string, name: string): void {
+    if (previous === current) return;
+    if (!this.db.prepare('SELECT 1 FROM tasks WHERE project=? LIMIT 1').get(previous)) return;
+    this.transaction(() => {
+      const rows = this.db.prepare('SELECT id,body FROM tasks WHERE project=?').all(previous) as { id: string; body: string }[];
+      const reidentify = (body: string) => {
+        const task = JSON.parse(body) as Task;
+        if (task.scope.repoId === previous) task.scope = { ...task.scope, repoId: current, repoName: name };
+        if (task.lastScope?.repoId === previous) task.lastScope = { ...task.lastScope, repoId: current, repoName: name };
+        return task;
+      };
+      for (const row of rows) {
+        const task = reidentify(row.body);
+        this.db.prepare('UPDATE tasks SET project=?,scope=?,body=? WHERE id=?')
+          .run(current, scopeKey(task.scope), encode(task), row.id);
+        const revisions = this.db.prepare('SELECT revision,body FROM revisions WHERE task=?').all(row.id) as { revision: number; body: string }[];
+        for (const revision of revisions) this.db.prepare('UPDATE revisions SET body=? WHERE task=? AND revision=?')
+          .run(encode(reidentify(revision.body)), row.id, revision.revision);
+      }
+      this.db.prepare('UPDATE project_rules SET project=? WHERE project=?').run(current, previous);
+      const bindings = this.db.prepare('SELECT scope,client,session,task FROM bindings').all() as
+        { scope: string; client: string; session: string; task: string }[];
+      for (const binding of bindings) {
+        const parts = JSON.parse(binding.scope) as string[];
+        if (parts[0] !== previous) continue;
+        const next = encode([current, ...parts.slice(1)]);
+        this.db.prepare('INSERT OR IGNORE INTO bindings(scope,client,session,task) VALUES(?,?,?,?)')
+          .run(next, binding.client, binding.session, binding.task);
+        this.db.prepare('DELETE FROM bindings WHERE scope=? AND client=? AND session=?')
+          .run(binding.scope, binding.client, binding.session);
+      }
+    });
+  }
+
+  projectRules(scope: Scope): Decision[] {
+    const rows = this.db.prepare('SELECT body FROM project_rules WHERE project=? ORDER BY rowid').all(scope.repoId) as Row[];
+    return rows.map(row => {
+      const rule = JSON.parse(row.body) as Decision;
+      if (rule.origin?.worktreeId === scope.worktreeId && !rule.origin.worktreeName) rule.origin.worktreeName = scope.worktreeName;
+      return rule;
+    });
+  }
+
+  private hydrate(row: Row, scope: Scope): Task {
+    const task = JSON.parse(row.body) as Task;
+    if (!task.scope.repoName) task.scope.repoName = scope.repoName;
+    if (task.scope.worktreeId === scope.worktreeId && !task.scope.worktreeName) task.scope.worktreeName = scope.worktreeName;
+    const rules = this.db.prepare('SELECT body FROM project_rules WHERE task=? ORDER BY rowid').all(task.id) as Row[];
+    if (rules.length) task.decisionHistory = rules.map(rule => JSON.parse(rule.body) as Decision);
+    return task;
+  }
+
   getTask(scope: Scope, id: string): Task | undefined {
-    const row = this.db.prepare('SELECT body FROM tasks WHERE scope=? AND id=?').get(scopeKey(scope), id) as Row | undefined;
-    return row && JSON.parse(row.body) as Task;
+    const row = this.db.prepare('SELECT body FROM tasks WHERE project=? AND id=?').get(scope.repoId, id) as Row | undefined;
+    return row && this.hydrate(row, scope);
   }
 
   listTasks(scope: Scope): Task[] {
-    const rows = this.db.prepare('SELECT body FROM tasks WHERE scope=? ORDER BY rowid DESC').all(scopeKey(scope)) as Row[];
-    return rows.map(row => JSON.parse(row.body) as Task);
+    const rows = this.db.prepare('SELECT body FROM tasks WHERE project=? ORDER BY rowid DESC').all(scope.repoId) as Row[];
+    return rows.map(row => this.hydrate(row, scope));
   }
 
   getBinding(scope: Scope, source: Source): Task | undefined {
     const row = this.db.prepare(`SELECT tasks.body FROM bindings JOIN tasks ON tasks.id=bindings.task
       WHERE bindings.scope=? AND bindings.client=? AND bindings.session=?`).get(scopeKey(scope), source.client, source.sessionId) as Row | undefined;
-    return row && JSON.parse(row.body) as Task;
+    return row && this.hydrate(row, scope);
   }
 
   observations(scope: Scope, id: string): { id: string; seq: number; kind: string; payload: Record<string, string> }[] {
@@ -206,7 +284,7 @@ export class ContextMemoryStore {
 
   private insertTask(scope: Scope, snapshot: Snapshot, source: Source, fingerprint: unknown): Task {
       const task: Task = { id: randomUUID(), scope, revision: 1, state: snapshot.blocker ? 'blocked' : 'open', snapshot, source, fingerprint: fingerprint ?? null, updatedAt: new Date().toISOString() };
-      this.db.prepare('INSERT INTO tasks(id,scope,body) VALUES(?,?,?)').run(task.id, scopeKey(scope), encode(task));
+      this.db.prepare('INSERT INTO tasks(id,scope,project,body) VALUES(?,?,?,?)').run(task.id, scopeKey(scope), scope.repoId, encode(task));
       this.saveRevision(task);
       this.bindTask(scope, task.id, source);
       return task;
@@ -240,9 +318,17 @@ export class ContextMemoryStore {
       const snapshot = { ...task.snapshot, ...delta };
       const changed = acknowledged.length > 0 || proposals.length > 0 || hash({ snapshot, fingerprint: fingerprint ?? null }) !== hash({ snapshot: task.snapshot, fingerprint: task.fingerprint });
       if (changed) {
-        if (proposals.length) task.decisionHistory = addProposals(task.decisionHistory ?? [], validateProposals(proposals), source, randomUUID, this.observations(scope, id));
+        if (proposals.length) {
+          const previous = task.decisionHistory ?? [];
+          const origin = { worktreeId: scope.worktreeId, worktreeName: scope.worktreeName, branch: scope.branch, taskId: id };
+          task.decisionHistory = addProposals(previous, validateProposals(proposals), source, randomUUID,
+            this.observations(scope, id), origin, this.projectRules(scope));
+          const insert = this.db.prepare('INSERT INTO project_rules(id,project,task,topic,body) VALUES(?,?,?,?,?)');
+          for (const rule of task.decisionHistory.slice(previous.length)) insert.run(rule.id, scope.repoId, id, rule.topic, encode(rule));
+        }
         task.snapshot = snapshot;
         task.source = source;
+        task.lastScope = scope;
         task.fingerprint = fingerprint ?? null;
         task.state = snapshot.blocker ? 'blocked' : 'open';
         task.revision++;
@@ -266,18 +352,33 @@ export class ContextMemoryStore {
     });
   }
 
-  reviewDecision(scope: Scope, id: string, revision: number, decisionId: string, action: 'accept' | 'reject'): Task {
+  reviewDecision(scope: Scope, id: string, revision: number, decisionId: string, action: ReviewAction, expectedConflicts: string[] = []): Task {
     return this.transaction(() => {
       const task = this.requireTask(scope, id);
-      if (task.state === 'finished' || task.revision !== revision) throw new Error('Revision conflict');
-      if (action !== 'accept' && action !== 'reject') throw new Error('Invalid review');
+      if (task.revision !== revision) throw new Error('Revision conflict');
+      if (!['accept', 'reject', 'override', 'keep-both'].includes(action)) throw new Error('Invalid review');
       const previous = task.decisionHistory?.find(d => d.id === decisionId);
-      task.decisionHistory = resolveDecision(task.decisionHistory ?? [], decisionId, action);
-      if (action === 'accept' && previous?.replaces) task.snapshot.next = null;
-      task.revision++;
-      task.updatedAt = new Date().toISOString();
-      this.saveRevision(task);
-      return task;
+      if (!previous) throw new Error('Proposal unavailable');
+      const rules = this.projectRules(scope);
+      const conflicts = decisionConflicts(previous, rules).map(d => d.id).sort();
+      if ((action === 'override' || action === 'keep-both') &&
+          encode(conflicts) !== encode([...expectedConflicts].sort())) throw new Error('Conflict changed');
+      const resolved = resolveDecision(rules, decisionId, action);
+      const update = this.db.prepare('UPDATE project_rules SET body=? WHERE id=? AND project=?');
+      const affected = new Set<string>([id]);
+      for (let i = 0; i < rules.length; i++) {
+        if (encode(rules[i]) === encode(resolved[i])) continue;
+        update.run(encode(resolved[i]), resolved[i].id, scope.repoId);
+        if (resolved[i].origin) affected.add(resolved[i].origin!.taskId);
+      }
+      for (const taskId of affected) {
+        const updated = this.requireTask(scope, taskId);
+        if (action === 'override' || action === 'keep-both' || (action === 'accept' && previous.replaces)) updated.snapshot.next = null;
+        updated.revision++;
+        updated.updatedAt = new Date().toISOString();
+        this.saveRevision(updated);
+      }
+      return this.requireTask(scope, id);
     });
   }
 

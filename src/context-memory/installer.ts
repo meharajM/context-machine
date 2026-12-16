@@ -1,0 +1,132 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { createInterface } from 'node:readline/promises';
+import { setupContextMemory } from './setup.js';
+import { setupCopilotContextMemory } from './copilot-setup.js';
+import { setupOpenCodeContextMemory } from './opencode-setup.js';
+import { enrollWorkspace, inspectWorkspace } from './workspace.js';
+
+const clients = ['codex', 'claude', 'opencode', 'copilot'] as const;
+type Client = typeof clients[number];
+const runtimeFiles = ['package.json', 'build/context-memory/cli.js', 'skills/context-machine-memory/SKILL.md',
+  'integrations/opencode/context-memory.js', 'integrations/opencode/context-machine-memory.md'];
+
+// Hooks need a durable path after npx removes its cache.
+export function installRuntime(cli: string, create = true): string {
+  const root = path.resolve(path.dirname(cli), '../..');
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  if (manifest.name !== '@mhrj/context-machine' || !manifest.contextMachineRuntime) return cli;
+  const files = runtimeFiles.map(file => [file, fs.readFileSync(path.join(root, file))] as const);
+  const hash = createHash('sha256');
+  for (const [file, content] of files) hash.update(file).update(content);
+  const base = path.join(os.homedir(), '.context-machine-cli');
+  if (!create && !fs.existsSync(base)) return cli;
+  fs.mkdirSync(base, { recursive: true, mode: 0o700 });
+  const stat = fs.lstatSync(base);
+  if (!stat.isDirectory() || stat.isSymbolicLink() || (stat.mode & 0o077) !== 0 ||
+      (process.getuid && stat.uid !== process.getuid())) throw new Error('CLI directory must be private and owned by you');
+  const destination = path.join(base, hash.digest('hex'));
+  if (!fs.existsSync(destination)) {
+    if (!create) return cli;
+    const staging = fs.mkdtempSync(path.join(base, 'install-'));
+    try {
+      for (const [file, content] of files) {
+        const target = path.join(staging, file);
+        fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+        fs.writeFileSync(target, content, { mode: 0o600, flag: 'wx' });
+      }
+      try { fs.renameSync(staging, destination); }
+      catch (error) {
+        if (!['EEXIST', 'ENOTEMPTY'].includes((error as NodeJS.ErrnoException).code || '')) throw error;
+      }
+    } finally { fs.rmSync(staging, { recursive: true, force: true }); }
+  }
+  for (const [file, content] of files) {
+    let current = base;
+    for (const part of [path.basename(destination), ...file.split('/')]) {
+      current = path.join(current, part);
+      if (fs.lstatSync(current).isSymbolicLink()) throw new Error('Unsafe CLI installation path');
+    }
+    if (!fs.statSync(current).isFile() || !fs.readFileSync(current).equals(content))
+      throw new Error('Existing CLI installation differs from the package');
+  }
+  return path.join(destination, 'build/context-memory/cli.js');
+}
+
+function executable(name: string): string | undefined {
+  for (const dir of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
+    const candidate = path.resolve(dir, name);
+    try {
+      fs.accessSync(candidate, fs.constants.X_OK);
+      if (fs.statSync(candidate).isFile()) return candidate;
+    } catch { /* Continue searching PATH. */ }
+  }
+  return undefined;
+}
+
+function detect(): Record<Client, string[]> {
+  const found: Record<Client, string[]> = { codex: [], claude: [], opencode: [], copilot: [] };
+  for (const client of clients) if (executable(client)) found[client].push('CLI');
+  const code = executable('code') || executable('code-insiders');
+  let extension = false;
+  if (code) {
+    try {
+      extension = execFileSync(code, ['--list-extensions'], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] })
+        .split(/\r?\n/).some(id => /^github\.copilot(?:-chat)?$/i.test(id.trim()));
+    } catch { /* The editor CLI may be unavailable. */ }
+  }
+  for (const dir of ['.vscode/extensions', '.vscode-insiders/extensions']) {
+    try {
+      extension ||= fs.readdirSync(path.join(os.homedir(), dir)).some(name => /^github\.copilot(?:-chat)?-/i.test(name));
+    } catch { /* No extension directory. */ }
+  }
+  if (extension) found.copilot.push('VS Code Copilot');
+  if (!found.codex.length && process.platform === 'darwin' &&
+      ['/Applications/Codex.app', path.join(os.homedir(), 'Applications/Codex.app')].some(p => fs.existsSync(p)))
+    found.codex.push('Codex desktop');
+  return found;
+}
+
+export async function setupWizard(cli: string, home: string, yes: boolean, dryRun: boolean): Promise<void> {
+  if (process.platform === 'win32') throw new Error('Project hooks currently require macOS or Linux');
+  const workspace = inspectWorkspace(process.cwd());
+  const found = detect();
+  const detected = clients.filter(client => found[client].length);
+  console.log('Context Machine setup for ' + workspace.repoName);
+  clients.forEach((client, i) => console.log(`${i + 1}. ${client} (${found[client].join(', ') || 'not detected'})`));
+  let selected: Client[];
+  if (yes) selected = detected;
+  else {
+    if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('Use setup --yes for noninteractive setup or --client to select an agent');
+    const terminal = createInterface({ input: process.stdin, output: process.stdout });
+    try {
+      const answer = (await terminal.question('Select numbers separated by commas, or press Enter for detected agents: ')).trim();
+      if (!answer) selected = detected;
+      else if (answer.toLowerCase() === 'all') selected = [...clients];
+      else {
+        const numbers = answer.split(',').map(n => n.trim());
+        if (numbers.some(n => !/^[1-4]$/.test(n))) throw new Error('Invalid selection');
+        selected = [...new Set(numbers.map(n => clients[Number(n) - 1]))];
+      }
+    } finally { terminal.close(); }
+  }
+  if (!selected.length) throw new Error('No agents selected. Use setup --client codex|claude|opencode|copilot to choose one');
+  if (dryRun) { console.log('Would enroll ' + workspace.root + ' and configure ' + selected.join(', ')); return; }
+  enrollWorkspace(workspace.root, home);
+  const common = { cwd: workspace.root, node: process.execPath, cli,
+    skill: path.resolve(path.dirname(cli), '../../skills/context-machine-memory/SKILL.md') };
+  for (const client of selected) {
+    try {
+      const changes = client === 'copilot' ? setupCopilotContextMemory({ ...common, client }) :
+        client === 'opencode' ? setupOpenCodeContextMemory({ ...common, client }) : setupContextMemory({ ...common, client });
+      console.log(`${client}: configured (${changes.length} files changed)`);
+    } catch (error) {
+      console.error(`${client}: ${error instanceof Error ? error.message : 'setup failed'}`);
+      process.exitCode = 1;
+    }
+  }
+  console.log('Review the project hooks and approve them in each agent when prompted.');
+}
