@@ -29,8 +29,10 @@ describe('ContextMemoryStore', () => {
     expect(store.checkpoint(scope, task.id, 1, 'event-1', { next: 'Test retry' }, other, null).revision).toBe(2);
     expect(() => store!.checkpoint(scope, task.id, 2, 'event-1', { next: 'Different' }, other, null)).toThrow('Event ID conflict');
     expect(() => store!.checkpoint(scope, task.id, 1, 'event-2', { next: 'Stale' }, source, null)).toThrow('Revision conflict');
-    expect(store.getTask({ ...scope, branch: 'other' }, task.id)).toBeUndefined();
-    expect(store.getTask({ ...scope, worktreeId: 'other' }, task.id)).toBeUndefined();
+    expect(store.getTask({ ...scope, branch: 'other' }, task.id)?.id).toBe(task.id);
+    expect(store.getTask({ ...scope, worktreeId: 'other' }, task.id)?.id).toBe(task.id);
+    expect(store.getBinding({ ...scope, branch: 'other' }, source)).toBeUndefined();
+    expect(store.getTask({ ...scope, repoId: 'other' }, task.id)).toBeUndefined();
     store.close();
     store = new ContextMemoryStore(home);
     expect(store.getBinding(scope, other)?.snapshot.next).toBe('Test retry');

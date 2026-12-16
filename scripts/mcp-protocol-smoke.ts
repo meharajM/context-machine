@@ -3,6 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { RawMcpClient, runRawSmokeWorkflow } from './lib/raw-mcp.js';
+import { isolatedMcpEnvironment } from './lib/isolated-mcp.js';
 
 async function main() {
   const buildEntry = path.join(process.cwd(), 'build', 'index.js');
@@ -13,6 +14,7 @@ async function main() {
     command: process.execPath,
     args: [buildEntry, '--root', root],
     cwd: process.cwd(),
+    env: isolatedMcpEnvironment(root),
     stderr: 'pipe',
   });
 

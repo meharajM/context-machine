@@ -47,3 +47,14 @@ test('preserves user edits and rejects links or conflicting files', () => {
   fs.symlinkSync(o.cwd, path.join(other.cwd, '.github'));
   expect(() => setupCopilotContextMemory(other)).toThrow();
 });
+
+test('upgrades owned files when the runtime moves', () => {
+  const o = fixture();
+  setupCopilotContextMemory(o);
+  const cli = path.join(o.cwd, 'new-cli.js');
+  fs.writeFileSync(cli, '');
+  const upgraded = { ...o, cli };
+  setupCopilotContextMemory(upgraded);
+  expect(doctorCopilotContextMemory(upgraded).ok).toBe(true);
+  expect(fs.readFileSync(path.join(o.cwd, '.github/hooks/context-machine-memory.json'), 'utf8')).toContain(cli);
+});

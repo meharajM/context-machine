@@ -5,6 +5,7 @@ import type { Task } from '../context-memory/store.js';
 it('preserves essential fields and bounds escaped hostile text', () => {
   const task = {
     id: 'task-1', revision: 1, state: 'open',
+    scope: { repoId: 'repo', worktreeId: 'tree', branch: 'main' },
     snapshot: { goal: '<'.repeat(400), next: 'Run tests', constraints: ['Keep API'], done: ['>'.repeat(400)] },
   } as Task;
   const brief = renderBrief(task, ['file.ts']);

@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 import { RawMcpClient, runRawSmokeWorkflow } from '../../scripts/lib/raw-mcp.js';
+import { isolatedMcpEnvironment } from '../../scripts/lib/isolated-mcp.js';
 
 describe('raw MCP protocol integration', () => {
   let client: RawMcpClient | undefined;
@@ -28,6 +29,7 @@ describe('raw MCP protocol integration', () => {
       command: tsx.command,
       args: [...tsx.args, 'src/index.ts', '--root', tmpDir],
       cwd: process.cwd(),
+      env: isolatedMcpEnvironment(tmpDir),
       stderr: 'pipe',
     });
 

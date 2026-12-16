@@ -58,4 +58,20 @@ describe('context-memory setup', () => {
     expect(fs.readFileSync(skill, 'utf8')).toBe('user edits');
     expect(fs.readFileSync(agent, 'utf8')).toBe('user agent edits');
   });
+  it('upgrades owned hooks and skills when the runtime moves', () => {
+    setupContextMemory(options);
+    const nextCli = path.join(dir, 'new-cli.js');
+    fs.writeFileSync(nextCli, '');
+    fs.writeFileSync(options.skill, '# Updated skill\n');
+    const upgraded = { ...options, cli: nextCli };
+    setupContextMemory(upgraded);
+    expect(doctorContextMemory(upgraded).ok).toBe(true);
+    const config = fs.readFileSync(path.join(options.cwd, '.codex/hooks.json'), 'utf8');
+    expect(config).toContain(nextCli);
+    expect(config).not.toContain(options.cli);
+    const skill = path.join(options.cwd, '.agents/skills/context-machine-memory/SKILL.md');
+    fs.writeFileSync(skill, 'user edit');
+    expect(() => setupContextMemory(options)).toThrow();
+    expect(fs.readFileSync(skill, 'utf8')).toBe('user edit');
+  });
 });

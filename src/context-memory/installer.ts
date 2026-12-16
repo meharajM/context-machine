@@ -53,7 +53,7 @@ export function installRuntime(cli: string, create = true): string {
     if (!fs.statSync(current).isFile() || !fs.readFileSync(current).equals(content))
       throw new Error('Existing CLI installation differs from the package');
   }
-  return path.join(destination, 'build/context-memory/cli.js');
+  return fs.realpathSync(path.join(destination, 'build/context-memory/cli.js'));
 }
 
 function executable(name: string): string | undefined {
@@ -67,7 +67,7 @@ function executable(name: string): string | undefined {
   return undefined;
 }
 
-function detect(): Record<Client, string[]> {
+export function detectAgents(): Record<Client, string[]> {
   const found: Record<Client, string[]> = { codex: [], claude: [], opencode: [], copilot: [] };
   for (const client of clients) if (executable(client)) found[client].push('CLI');
   const code = executable('code') || executable('code-insiders');
@@ -83,6 +83,27 @@ function detect(): Record<Client, string[]> {
       extension ||= fs.readdirSync(path.join(os.homedir(), dir)).some(name => /^github\.copilot(?:-chat)?-/i.test(name));
     } catch { /* No extension directory. */ }
   }
+  const bundled = [
+    ...['/Applications', path.join(os.homedir(), 'Applications')].flatMap(dir =>
+      ['Visual Studio Code.app', 'Visual Studio Code - Insiders.app'].map(app =>
+        path.join(dir, app, 'Contents/Resources/app/extensions/copilot/package.json'))),
+    ...['/usr/share/code', '/usr/share/code-insiders', '/opt/visual-studio-code'].map(dir =>
+      path.join(dir, 'resources/app/extensions/copilot/package.json')),
+  ];
+  if (code) {
+    try {
+      const real = fs.realpathSync(code);
+      if (!/cursor/i.test(real)) bundled.unshift(path.resolve(path.dirname(real), '../extensions/copilot/package.json'));
+    }
+    catch { /* The editor CLI may be a broken link. */ }
+  }
+  for (const file of bundled) {
+    if (extension) break;
+    try {
+      const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+      extension = /^github$/i.test(manifest.publisher) && /^copilot(?:-chat)?$/i.test(manifest.name);
+    } catch { /* No bundled Copilot extension at this location. */ }
+  }
   if (extension) found.copilot.push('VS Code Copilot');
   if (!found.codex.length && process.platform === 'darwin' &&
       ['/Applications/Codex.app', path.join(os.homedir(), 'Applications/Codex.app')].some(p => fs.existsSync(p)))
@@ -93,7 +114,7 @@ function detect(): Record<Client, string[]> {
 export async function setupWizard(cli: string, home: string, yes: boolean, dryRun: boolean): Promise<void> {
   if (process.platform === 'win32') throw new Error('Project hooks currently require macOS or Linux');
   const workspace = inspectWorkspace(process.cwd());
-  const found = detect();
+  const found = detectAgents();
   const detected = clients.filter(client => found[client].length);
   console.log('Context Machine setup for ' + workspace.repoName);
   clients.forEach((client, i) => console.log(`${i + 1}. ${client} (${found[client].join(', ') || 'not detected'})`));

@@ -4,6 +4,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
+import { isolatedMcpEnvironment } from '../../scripts/lib/isolated-mcp.js';
 
 describe('mcp stdio integration', () => {
   let tmpDir: string;
@@ -33,6 +34,7 @@ describe('mcp stdio integration', () => {
       command: getTsxCommand(),
       args: getTsxArgs(tmpDir),
       cwd: process.cwd(),
+      env: isolatedMcpEnvironment(tmpDir),
       stderr: 'pipe',
     });
     client = new Client(

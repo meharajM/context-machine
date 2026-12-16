@@ -4,9 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ContextMemoryStore } from '../context-memory/store.js';
 import { ContextMemoryService, renderBrief } from '../context-memory/service.js';
+import { renderProjectRules } from '../context-memory/brief.js';
 
 const scope = { repoId: 'repo', worktreeId: 'tree', branch: 'main' };
 const source = { client: 'codex', sessionId: 'one' };
+const other = { client: 'claude', sessionId: 'two' };
 let root: string;
 let store: ContextMemoryStore;
 afterEach(() => { store?.close(); if (root) rmSync(root, { recursive: true, force: true }); });
@@ -28,7 +30,8 @@ it('preserves corrections, rejects stale reviews and keeps pending choices out o
   const second = saved.decisionHistory![1].id;
   expect(renderBrief(saved)).not.toContain('"next":"Use timestamps"');
   expect(() => store.reviewDecision(scope, task.id, 1, second, 'accept')).toThrow('Revision conflict');
-  saved = store.reviewDecision(scope, task.id, saved.revision, second, 'accept');
+  expect(() => store.reviewDecision(scope, task.id, saved.revision, second, 'accept')).toThrow('Decision requires conflict review');
+  saved = store.reviewDecision(scope, task.id, saved.revision, second, 'override', [first]);
   expect(saved.decisionHistory!.map(d => d.status)).toEqual(['superseded', 'accepted']);
   expect(saved.snapshot.next).toBeNull();
   expect(renderBrief(saved)).toContain('Operation IDs');
@@ -50,6 +53,35 @@ it('validates evidence and acknowledges only selected observations atomically', 
     [{ topic: 'key', choice: 'Other', evidence: [observation.id] }])).toThrow();
   expect(() => service.checkpoint(scope, task.id, saved.revision, 'badack', {}, source, {}, [], [observation.id])).toThrow();
   expect(store.getTask(scope, task.id)?.revision).toBe(saved.revision);
+});
+
+it('shares project instructions across worktrees and reviews conflicts explicitly', () => {
+  const { service, task } = setup();
+  const first = service.checkpoint(scope, task.id, 1, 'instruction-1', {}, source, {},
+    [{ kind: 'instruction', topic: 'database', choice: 'Use PostgreSQL' }]);
+  const original = first.decisionHistory![0];
+  expect(original.status).toBe('recorded');
+  const otherScope = { ...scope, branch: 'feature', worktreeId: 'other-tree', worktreeName: 'feature-tree' };
+  const otherTask = service.start(otherScope, { goal: 'Work on feature' }, other, {});
+  const second = service.checkpoint(otherScope, otherTask.id, 1, 'instruction-2', {}, other, {},
+    [{ kind: 'instruction', topic: 'database', choice: 'Use SQLite' }]);
+  const proposed = second.decisionHistory![0];
+  expect(proposed.status).toBe('proposed');
+  expect(() => store.reviewDecision(otherScope, otherTask.id, second.revision, proposed.id, 'accept')).toThrow('Decision requires conflict review');
+  expect(() => store.reviewDecision(otherScope, otherTask.id, second.revision, proposed.id, 'keep-both', [])).toThrow('Conflict changed');
+  store.reviewDecision(otherScope, otherTask.id, second.revision, proposed.id, 'keep-both', [original.id]);
+  const rules = store.projectRules(scope);
+  expect(rules.map(d => d.status)).toEqual(['recorded', 'accepted']);
+  const guidance = renderProjectRules(rules);
+  expect(guidance).toContain('Use PostgreSQL');
+  expect(guidance).toContain('Use SQLite');
+  expect(guidance).toContain('feature-tree');
+  expect(guidance).toContain('"conflict":true');
+  const thirdTask = service.start(scope, { goal: 'Choose a database' }, source, {});
+  const third = service.checkpoint(scope, thirdTask.id, 1, 'instruction-3', {}, source, {},
+    [{ kind: 'instruction', topic: 'database', choice: 'Use MySQL' }]);
+  store.reviewDecision(scope, thirdTask.id, third.revision, third.decisionHistory![0].id, 'override', [original.id, proposed.id]);
+  expect(store.projectRules(scope).map(d => d.status)).toEqual(['superseded', 'superseded', 'accepted']);
 });
 
 it('retries the same request across filesystem changes without reapplying it', () => {
@@ -87,7 +119,7 @@ it('migrates v2 recovery atomically and rolls back malformed recovery', async ()
   store.close();
   const file = join(root, 'memory.sqlite');
   const db = new DatabaseSync(file);
-  db.exec('DROP TABLE observations; PRAGMA user_version=2;');
+  db.exec('DROP TABLE project_rules; DROP INDEX tasks_project; ALTER TABLE tasks DROP COLUMN project; DROP TABLE observations; PRAGMA user_version=2;');
   db.prepare('INSERT INTO recovery(task,client,session,paths) VALUES(?,?,?,?)')
     .run(task.id, source.client, source.sessionId, 'invalid json');
   db.close();

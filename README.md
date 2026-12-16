@@ -20,7 +20,7 @@ From the Git project where you want to use your agents, run
 npx @mhrj/context-machine
 ```
 
-The setup wizard detects Codex, Claude Code, OpenCode and Copilot. Press Enter to configure all detected agents, or select numbers from the menu. VS Code Copilot is detected through the editor CLI or its extension directory. Setup enrolls the project and installs the selected hooks and skills in the current worktree. Review the hooks and approve project trust in each agent when prompted.
+The setup wizard detects Codex, Claude Code, OpenCode and Copilot. Press Enter to configure all detected agents, or select numbers from the menu. VS Code Copilot is detected through the editor CLI, its extension directory or the bundled extension. Setup enrolls the project and installs the selected hooks and skills in the current worktree. Review the hooks and approve project trust in each agent when prompted.
 
 For noninteractive setup, use `npx @mhrj/context-machine setup --yes`. To select one integration, use `npx @mhrj/context-machine setup --client codex` after `npx @mhrj/context-machine enroll`. Supported client names are `codex`, `claude`, `opencode` and `copilot`. Setup currently supports macOS and Linux.
 
@@ -28,7 +28,7 @@ The CLI copies its runtime to `~/.context-machine-cli` so installed hooks contin
 
 **Release status** — The standalone npm package is prepared in this checkout and must be published before the `npx` command works from the registry. To use the current checkout immediately, follow the source installation below.
 
-A local package is available after `npm run build:cli` and `npm pack ./packages/context-machine-cli`. From your target project, run `npx /absolute/path/to/mhrj-context-machine-0.1.0.tgz`.
+A local package is available after `npm run build:cli` and `npm pack ./packages/context-machine-cli`. From your target project, run `npx --package /absolute/path/to/mhrj-context-machine-0.1.0.tgz context-machine`.
 
 ### Install from source
 

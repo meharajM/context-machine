@@ -133,3 +133,11 @@ For example, an agent can include this in a checkpoint:
 Place `proposals` alongside `id`, `revision`, `eventId` and `delta`. An explicit instruction with no detected conflict is recorded as agent-reported. When the same topic has a different active choice in an overlapping scope, the new instruction remains pending. The agent should show both instructions and their sources, then ask whether to override or keep both. Run `context-machine-memory review TASK_ID` yourself and select `N override` or `N keep-both`. Override supersedes all listed conflicting rules in their full scope. Keep-both preserves both; agents should show both when the conflict is relevant and ask before taking an action that cannot satisfy both.
 
 Conflict detection depends on the agent assigning the same topic to related instructions. Review `rules` if an instruction appears missing or mislabeled. Finishing a task preserves its rules. Forgetting a task also deletes the rules originally stored with it. Local processes running as your user can access the store.
+
+## Installer and handoff trial
+
+The December 16 trial used disposable Git projects, separate memory stores and isolated host settings. A packaged CLI installed the selected integrations, repeated setup without changes, passed all four doctor commands and removed owned wiring while retaining memory. Interactive selection, cross-worktree resume, equivalent SSH and HTTPS remotes, and keep-both review worked. Agent discovery in the interactive trial used simulated CLI entries. A separate dry run on the machine detected the installed CLIs and bundled VS Code Copilot extension.
+
+A real Codex → OpenCode free model → Codex handoff preserved the task and its test results. Codex emitted native session and tool hooks. A separate OpenCode probe invoked the skill and shell tools. Claude setup passed, but its model probe lacked authentication. Copilot CLI was unavailable on PATH. An isolated VS Code UI model turn could not be confirmed. These checks do not establish automatic capture on those unverified hosts.
+
+The trial found and fixed a runtime restart loop with symlinked home paths and a missed bundled Copilot extension. The regression suite covers both. MCP test and smoke subprocesses now use isolated home directories to avoid reading legacy user memory.

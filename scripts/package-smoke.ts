@@ -3,6 +3,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { promisify } from 'node:util';
+import { isolatedMcpEnvironment } from './lib/isolated-mcp.js';
 
 import {
   getNodeBinPath,
@@ -30,6 +31,7 @@ async function main() {
       command: getNodeBinPath(tmpDir, 'contextengine-mcp'),
       args: ['--root', path.join(tmpDir, 'context-root')],
       cwd: tmpDir,
+      env: isolatedMcpEnvironment(tmpDir),
       stderr: 'pipe',
       shell: process.platform === 'win32',
     });

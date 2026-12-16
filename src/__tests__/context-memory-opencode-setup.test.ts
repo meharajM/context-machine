@@ -47,3 +47,14 @@ test('preserves user edits and refuses symlinks', () => {
   fs.symlinkSync(o.cwd, path.join(other.cwd, '.opencode'));
   expect(() => setupOpenCodeContextMemory(other)).toThrow();
 });
+
+test('upgrades owned files when the runtime moves', () => {
+  const o = fixture();
+  setupOpenCodeContextMemory(o);
+  const cli = path.join(o.cwd, 'new-cli.js');
+  fs.writeFileSync(cli, '');
+  const upgraded = { ...o, cli };
+  setupOpenCodeContextMemory(upgraded);
+  expect(doctorOpenCodeContextMemory(upgraded).ok).toBe(true);
+  expect(fs.readFileSync(path.join(o.cwd, '.opencode/plugins/context-machine-memory.js'), 'utf8')).toContain(cli);
+});

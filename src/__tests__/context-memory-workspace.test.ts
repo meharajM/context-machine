@@ -19,7 +19,7 @@ describe('context-memory workspace', () => {
   });
   afterEach(() => { vi.unstubAllEnvs(); fs.rmSync(temp, { recursive: true, force: true }); });
 
-  it('isolates worktrees and enrolls only the selected checkout', () => {
+  it('isolates unrelated projects and rejects storage inside the checkout', () => {
     const sub = path.join(repo, 'src');
     fs.mkdirSync(sub);
     const first = enrollWorkspace(sub, home);
@@ -30,6 +30,26 @@ describe('context-memory workspace', () => {
     execFileSync('git', ['init', '-q', other]);
     expect(() => assertEnrolled(inspectWorkspace(other), home)).toThrow();
     expect(() => enrollWorkspace(repo, path.join(repo, 'private'))).toThrow();
+  });
+
+  it('shares enrollment across worktrees and equivalent remote URLs', () => {
+    const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { stdio: 'ignore' });
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '--allow-empty', '-qm', 'initial');
+    const worktree = path.join(temp, 'feature');
+    git('worktree', 'add', '-q', '-b', 'feature', worktree);
+    const first = enrollWorkspace(repo, home);
+    const linked = inspectWorkspace(worktree);
+    expect(linked.repoId).toBe(first.repoId);
+    expect(linked.worktreeId).not.toBe(first.worktreeId);
+    expect(() => assertEnrolled(linked, home)).not.toThrow();
+    git('remote', 'add', 'origin', 'git@example.com:team/project.git');
+    const remote = enrollWorkspace(repo, home);
+    const clone = path.join(temp, 'clone');
+    execFileSync('git', ['init', '-q', clone]);
+    execFileSync('git', ['-C', clone, 'remote', 'add', 'origin', 'https://example.com/team/project.git']);
+    const equivalent = inspectWorkspace(clone);
+    expect(equivalent.repoId).toBe(remote.repoId);
+    expect(() => assertEnrolled(equivalent, home)).not.toThrow();
   });
 
   it('fingerprints changes without following symlinks or reading secrets', () => {

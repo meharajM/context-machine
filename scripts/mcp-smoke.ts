@@ -3,6 +3,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
+import { isolatedMcpEnvironment } from './lib/isolated-mcp.js';
 
 async function main() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'contextengine-smoke-'));
@@ -10,6 +11,7 @@ async function main() {
     command: getTsxCommand(),
     args: ['src/index.ts', '--root', root],
     cwd: process.cwd(),
+    env: isolatedMcpEnvironment(root),
     stderr: 'inherit',
   });
   const client = new Client(

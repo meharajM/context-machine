@@ -16,6 +16,8 @@
 
 **Learning cycle.** Harness² evaluated a sanitized decision selector against its baseline. Both passed after repairing the evaluation workspace’s Git index. The selected patch duplicated existing production behavior and was declined. See the [evaluation notes](docs/personal-context-memory.md#harness²-evaluation).
 
+**Installer trial.** The packaged setup wizard passed an isolated interactive trial and a real Codex and OpenCode handoff. The trial fixed symlinked home paths and bundled VS Code Copilot detection. Claude authentication, Copilot CLI and a live VS Code model turn remain unverified. See the [trial details](docs/personal-context-memory.md#installer-and-handoff-trial).
+
 ## 1. The experience to deliver
 
 Switch between Codex CLI and OpenCode in the same enrolled Git project, type **continue where I left off**, and have the new agent take the next safe action. Use this pair first because both directions have already worked with plain checkpoints. Apply the same tests separately to Copilot CLI, VS Code Copilot, Claude Code and Codex Desktop. Ordinary unrelated chats receive no task content.
