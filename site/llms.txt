@@ -1,0 +1,14 @@
+# Context Machine
+
+Local project memory and task handoffs for AI coding agents. Requires Node.js 24+, Git and npm on macOS or Linux.
+
+## Guides
+
+- [Agent guide](https://meharajm.github.io/context-machine/agents.md): Choose an integration, resume tasks and handle conflicting instructions.
+- [Setup and troubleshooting](https://github.com/meharajM/context-machine/blob/main/docs/personal-context-memory.md): Install hooks and inspect local checkpoints.
+- [Team skills](https://github.com/meharajM/context-machine/blob/main/TEAM_MEMORY_SKILLS.md): Share reviewed project learnings.
+- [MCP server](https://github.com/meharajM/context-machine/blob/main/docs/contextengine-mcp.md): Search and review Markdown project notes.
+
+## Source
+
+- [GitHub repository](https://github.com/meharajM/context-machine): Source, issues and license.

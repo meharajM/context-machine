@@ -7,6 +7,7 @@
 <meta name="description" content="Save a coding task in Codex and resume in OpenCode. Keep decisions, test results and next steps in local SQLite across Git branches and worktrees.">
 <link rel="canonical" href="https://meharajm.github.io/context-machine/">
 <link rel="alternate" type="text/markdown" href="agents.md" title="Guide for coding agents">
+<link rel="alternate" type="text/plain" href="llms.txt" title="Agent index">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <meta name="theme-color" content="#fcf8ed">
@@ -61,14 +62,12 @@
 </div></div>
 </section>
 <section id="install"><div class="wrap split">
-<div><div class="label">02 &nbsp;/&nbsp; Install from source</div><h2>Set up your project.</h2>
+<div><div class="label">02 &nbsp;/&nbsp; Install the CLI</div><h2>Set up your project.</h2>
 <p>Use Git, npm and Node.js 24 or newer on macOS or Linux. Open a terminal in the Git project where you want to use memory.</p>
-<p>Already cloned Context Machine into your home directory? Skip the first line.</p></div>
-<div><div class="shell"><div><span>Terminal</span><button id="copy" hidden>Copy commands</button></div><pre tabindex="0"><code>git clone --depth 1 https://github.com/meharajM/context-machine.git "$HOME/context-machine"
-(cd "$HOME/context-machine" &amp;&amp; npm ci &amp;&amp; npm run build:cli)
-CM="$HOME/context-machine/packages/context-machine-cli/dist/build/context-memory/cli.js"
-node "$CM" setup</code></pre></div>
-<p>Press Enter to configure detected agents, or select numbers. Review and approve the hooks in each agent. Run <code>node "$CM" list</code> in the same terminal after your first save.</p>
+</div>
+<div><div class="shell"><div><span>Terminal</span><button id="copy" hidden>Copy commands</button></div><pre tabindex="0"><code>CM_PACKAGE="https://meharajm.github.io/context-machine/downloads/context-machine-0.1.0.tgz"
+npx --yes --package "$CM_PACKAGE" -- context-machine setup</code></pre></div>
+<p>Press Enter to configure detected agents, or select numbers. Review and approve the hooks in each agent. Run <code>npx --yes --package "$CM_PACKAGE" -- context-machine list</code> in the same terminal after your first save.</p>
 <a href="https://github.com/meharajM/context-machine/blob/main/docs/personal-context-memory.md">Setup and troubleshooting ↗</a></div>
 </div></section>
 <section id="tools"><div class="wrap split"><div><div class="label">03 &nbsp;/&nbsp; Project memory</div><h2>Choose your workflow.</h2><p>The personal CLI, team skills and MCP server work independently.</p></div>

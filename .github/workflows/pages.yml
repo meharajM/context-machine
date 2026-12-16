@@ -2,7 +2,17 @@ name: Publish documentation
 on:
   push:
     branches: [main]
-    paths: ['site/**', '.github/workflows/pages.yml']
+    paths:
+      - 'site/**'
+      - 'src/context-memory/**'
+      - 'skills/context-machine-memory/**'
+      - 'integrations/opencode/**'
+      - 'packages/context-machine-cli/**'
+      - 'scripts/build-context-machine-cli.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'LICENSE'
+      - '.github/workflows/pages.yml'
   workflow_dispatch:
 
 permissions:
@@ -23,6 +33,29 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Pack and verify the downloadable CLI
+        shell: bash
+        run: |
+          mkdir -p site/downloads
+          npm pack ./packages/context-machine-cli --pack-destination site/downloads
+          version=$(node -p "require('./packages/context-machine-cli/package.json').version")
+          mv site/downloads/*.tgz "site/downloads/context-machine-$version.tgz"
+          package="$PWD/site/downloads/context-machine-$version.tgz"
+          trial=$(mktemp -d)
+          mkdir "$trial/home" "$trial/project"
+          git -C "$trial/project" init -q
+          cd "$trial/project"
+          export HOME="$trial/home" CONTEXT_MEMORY_HOME="$trial/memory"
+          npm exec --yes --package "$package" -- context-machine enroll
+          npm exec --yes --package "$package" -- context-machine setup --client codex
+          npm exec --yes --package "$package" -- context-machine doctor --client codex | grep '"ok":true'
+          printf '%s' '{"goal":"Verify packaged handoff"}' | npm exec --yes --package "$package" -- context-machine start
+          npm exec --yes --package "$package" -- context-machine list | grep 'Verify packaged handoff'
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

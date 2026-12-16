@@ -20,23 +20,21 @@ The agent can compare that brief with the current files. If several tasks are op
 
 ## Install local memory
 
-Use Git, npm and Node.js 24+ on macOS or Linux. **Run these commands from the Git project where you want memory.** The first command clones the installer into a separate directory. If you already have that checkout, skip the clone.
+Use Git, npm and Node.js 24+ on macOS or Linux. Run these commands from the Git project where you want memory.
 
 ```sh
-git clone --depth 1 https://github.com/meharajM/context-machine.git "$HOME/context-machine"
-(cd "$HOME/context-machine" && npm ci && npm run build:cli)
-CM="$HOME/context-machine/packages/context-machine-cli/dist/build/context-memory/cli.js"
-node "$CM" setup
+CM_PACKAGE="https://meharajm.github.io/context-machine/downloads/context-machine-0.1.0.tgz"
+npx --yes --package "$CM_PACKAGE" -- context-machine setup
 ```
 
-Press Enter to configure detected agents, or select numbers. Review the project hooks and approve them in your agent. Setup writes integration files in the current worktree. They may appear in Git status. Run `node "$CM" setup` in each worktree that needs hooks.
+Press Enter to configure detected agents, or select numbers. Review the project hooks and approve them in your agent. Setup writes integration files in the current worktree. They may appear in Git status. Repeat setup in each worktree that needs hooks.
 
-The standalone `@mhrj/context-machine` CLI is currently available from source. The [published MCP server](https://www.npmjs.com/package/@mhrj/contextengine-mcp) is a separate tool.
+The CLI is downloaded from the [project site](https://meharajm.github.io/context-machine/). The [published MCP server](https://www.npmjs.com/package/@mhrj/contextengine-mcp) is a separate tool. For development, see [contributing](CONTRIBUTING.md).
 
 ### Try a handoff
 
 1. In Codex, ask **“Save a checkpoint with what changed, what failed and what to do next.”** If the CLI sandbox needs storage access, start it with `codex --add-dir "$HOME/.context-machine-memory"`.
-2. Run `node "$CM" list` in the same terminal to check that a task was saved.
+2. Define the helper in the next section and run `run_context_machine list` to check that a task was saved.
 3. Open OpenCode in this project and say **“Continue where I left off.”** Confirm the agent checks the files before continuing.
 
 | Integration | Setup name | What has been verified |
@@ -50,16 +48,18 @@ The standalone `@mhrj/context-machine` CLI is currently available from source. T
 
 ## Inspect or remove an integration
 
-Keep the terminal open or set `CM` again from the install block. Run commands at the project root. Replace `TASK_ID` with an ID from `list`.
+From the project root, define this helper in your terminal. Replace `TASK_ID` with an ID from `list`.
 
 ```sh
-node "$CM" doctor --client codex
-node "$CM" list
-node "$CM" preview TASK_ID
-node "$CM" resume TASK_ID
-node "$CM" rules
-node "$CM" review TASK_ID
-node "$CM" uninstall --client codex
+CM_PACKAGE="https://meharajm.github.io/context-machine/downloads/context-machine-0.1.0.tgz"
+run_context_machine() { npx --yes --package "$CM_PACKAGE" -- context-machine "$@"; }
+run_context_machine doctor --client codex
+run_context_machine list
+run_context_machine preview TASK_ID
+run_context_machine resume TASK_ID
+run_context_machine rules
+run_context_machine review TASK_ID
+run_context_machine uninstall --client codex
 ```
 
 `doctor` checks installed files. `preview` reads a brief without selecting a task. Uninstall removes the integration and preserves checkpoints.

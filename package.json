@@ -1,6 +1,6 @@
 {
   "name": "@mhrj/contextengine-mcp",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "mcpName": "io.github.meharajM/contextengine-mcp",
   "description": "MCP server for AI coding agents to search project memory, record debugging outcomes and review changes to Markdown notes.",
   "homepage": "https://meharajm.github.io/context-machine/#tools",
