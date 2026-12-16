@@ -1,6 +1,8 @@
 # Context Machine
 
-Run from the root of your Git project with Node.js 24 or newer on macOS or Linux.
+Save a coding checkpoint in Codex and continue in OpenCode across Git worktrees. [Install from source](https://meharajm.github.io/context-machine/#install) using Git and Node.js 24+ on macOS or Linux.
+
+The following commands apply once the standalone CLI is published to npm. Run them at the root of your Git project.
 
 ```sh
 npx @mhrj/context-machine

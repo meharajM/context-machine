@@ -1,9 +1,13 @@
 ---
 name: context-machine-memory
-description: Resume, checkpoint or finish private work across local coding agents when the user asks to continue or save progress.
+description: Save a coding task or continue where you left off across Codex, OpenCode, Claude Code and GitHub Copilot. Use for local project memory, session handoffs and decisions across Git worktrees. Requires the Context Machine CLI.
+license: MIT
+metadata:
+  author: meharajM
+  repository: meharajM/context-machine
 ---
 
-Use the context-machine-memory CLI in an enrolled repository. Project guidance applies across clones, branches and worktrees sharing the repository identity. Read injected guidance before acting. Use `context-machine-memory rules` for full details, including path-scoped rules before editing a target path.
+Use the context-machine-memory CLI in an enrolled repository. If it is missing, see [setup](https://meharajm.github.io/context-machine/#install). Project guidance applies across clones, branches and worktrees sharing the repository identity. Read injected guidance before acting. Use `context-machine-memory rules` for full details, including path-scoped rules before editing a target path.
 
 If you are the main agent and a context-memory helper is available, delegate context-memory commands to it. Send concise goals, decisions, verified checks and next actions. Continue the main task without waiting.
 

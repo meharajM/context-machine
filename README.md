@@ -1,406 +1,86 @@
-# Context Machine
+# Context Machine · Local memory for AI coding agents
 
-[![skills.sh](https://skills.sh/b/meharajM/context-machine)](https://skills.sh/meharajM/context-machine)
-[![Agent Skills](https://img.shields.io/badge/Agent%20Skills-open%20standard-111827)](https://agentskills.io)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+**Start a task in Codex. Pick it up in OpenCode.** Context Machine saves the goal, decisions, test results and next step in a local SQLite database. Open another agent in the same Git project and say **“Continue where I left off.”**
 
-## Context Machine Memory
+[Website](https://meharajm.github.io/context-machine/) · [Quickstart](#install-local-memory) · [Agent guide](site/agents.md) · [Team skills](TEAM_MEMORY_SKILLS.md) · [MCP server](docs/contextengine-mcp.md) · [MIT](LICENSE)
 
-Pick up coding work in another AI agent. Context Machine Memory keeps short task checkpoints, decisions and evidence in a private local SQLite store. It works within an enrolled Git worktree.
+![One coding agent saves a checkpoint to private storage and another retrieves the checklist.](docs/images/context-machine-workflow.png)
 
-![A coding robot saves a checklist to a locked local store; another robot reads it and continues.](docs/images/context-machine-workflow.png)
+## What does the next agent see?
 
-**How it works** — Agent A saves a milestone. The local store keeps the goal, decisions and next step. Agent B requests a resume brief, checks the current files and continues.
+Imagine a retry bug. You fixed duplicate deliveries on a feature branch, then switched agents before running the last test. A checkpoint can give the new agent this brief.
 
-### Install
+> **Goal** — Prevent duplicate deliveries.<br>
+> **Decision** — Deduplicate by operation ID. Timestamps collided in the retry test.<br>
+> **Last check** — The retry test failed before the latest edit.<br>
+> **Next** — Inspect the change and rerun the retry test.<br>
+> **Saved from** — Branch `fix/retries`, worktree `api-retry`.
 
-From the Git project where you want to use your agents, run
+The agent can compare that brief with the current files. If several tasks are open, choose one. A checkpoint contains selected progress, so ask your agent to save before switching if you need a reliable handoff.
+
+## Install local memory
+
+Use Git, npm and Node.js 24+ on macOS or Linux. **Run these commands from the Git project where you want memory.** The first command clones the installer into a separate directory. If you already have that checkout, skip the clone.
 
 ```sh
-npx @mhrj/context-machine
+git clone --depth 1 https://github.com/meharajM/context-machine.git "$HOME/context-machine"
+npm --prefix "$HOME/context-machine" ci
+npm --prefix "$HOME/context-machine" run build:cli
+CM="$HOME/context-machine/packages/context-machine-cli/dist/build/context-memory/cli.js"
+node "$CM" setup
 ```
 
-The setup wizard detects Codex, Claude Code, OpenCode and Copilot. Press Enter to configure all detected agents, or select numbers from the menu. VS Code Copilot is detected through the editor CLI, its extension directory or the bundled extension. Setup enrolls the project and installs the selected hooks and skills in the current worktree. Review the hooks and approve project trust in each agent when prompted.
+Press Enter to configure detected agents, or select numbers. Review the project hooks and approve them in your agent. Setup writes integration files in the current worktree. They may appear in Git status. Run `node "$CM" setup` in each worktree that needs hooks.
 
-For noninteractive setup, use `npx @mhrj/context-machine setup --yes`. To select one integration, use `npx @mhrj/context-machine setup --client codex` after `npx @mhrj/context-machine enroll`. Supported client names are `codex`, `claude`, `opencode` and `copilot`. Setup currently supports macOS and Linux.
+The standalone `@mhrj/context-machine` CLI is currently available from source. The [published MCP server](https://www.npmjs.com/package/@mhrj/contextengine-mcp) is a separate tool.
 
-The CLI copies its runtime to `~/.context-machine-cli` so installed hooks continue working after the npm cache is cleared. Memory stays in `~/.context-machine-memory`. Run the wizard in each worktree that needs hooks. To inspect or remove a setup, use `npx @mhrj/context-machine doctor --client codex` or `npx @mhrj/context-machine uninstall --client codex`.
+### Try a handoff
 
-**Release status** — The standalone npm package is prepared in this checkout and must be published before the `npx` command works from the registry. To use the current checkout immediately, follow the source installation below.
+1. In Codex, ask **“Save a checkpoint with what changed, what failed and what to do next.”** If the CLI sandbox needs storage access, start it with `codex --add-dir "$HOME/.context-machine-memory"`.
+2. Run `node "$CM" list` in the same terminal to check that a task was saved.
+3. Open OpenCode in this project and say **“Continue where I left off.”** Confirm the agent checks the files before continuing.
 
-A local package is available after `npm run build:cli` and `npm pack ./packages/context-machine-cli`. From your target project, run `npx --package /absolute/path/to/mhrj-context-machine-0.1.0.tgz context-machine`.
+| Integration | Setup name | What has been verified |
+| --- | --- | --- |
+| Codex CLI | `codex` | Live save, native hooks and fresh session resume |
+| OpenCode | `opencode` | Live skill invocation and round trip with Codex |
+| Claude Code | `claude` | Setup and hook output. Authentication blocked the live handoff |
+| GitHub Copilot CLI and VS Code Copilot | `copilot` | Hook and skill checks. Automatic handoff remains unverified |
 
-### Install from source
+[Setup, troubleshooting and trial evidence](docs/personal-context-memory.md) · [Compare memory tools](docs/choosing-agent-memory.md)
 
-You need Git, Node.js 24 or newer, and an AI coding agent such as Codex or OpenCode.
+## Inspect or remove an integration
 
-```sh
-git clone https://github.com/meharajM/context-machine.git
-cd context-machine
-npm ci
-npm run build
-CM="$(pwd)/build/context-memory/cli.js"
-```
-
-Keep this terminal open so `CM` remains set. Go to the Git project you want to use, then enroll it and preview the setup.
-
-To use the interactive installer from this checkout, run `npm run build:cli` here, then from your target project run `node /absolute/path/to/context-machine/packages/context-machine-cli/dist/build/context-memory/cli.js`. The release package is in `packages/context-machine-cli`.
+Keep the terminal open or set `CM` again from the install block. Run commands at the project root. Replace `TASK_ID` with an ID from `list`.
 
 ```sh
-cd /path/to/your/git-project
-node "$CM" enroll
-node "$CM" setup --client codex --dry-run
-node "$CM" setup --client codex
 node "$CM" doctor --client codex
-```
-
-Review the generated hooks and approve project trust when your agent asks. For Codex CLI, give it access to the private store when starting it
-
-```sh
-codex --add-dir "$HOME/.context-machine-memory"
-```
-
-For OpenCode, GitHub Copilot or Claude Code, replace `codex` in the setup and doctor commands with `opencode`, `copilot` or `claude`. Host permissions and supported hooks vary. See the [verification guide](docs/personal-context-memory.md) for tested versions and limitations.
-
-### Use it
-
-1. Start a coding task in your agent. Ask it to save progress at a milestone if it has not saved automatically.
-2. Open another agent in the **same Git project** and say **“Continue where I left off.”** Branches and worktrees share project memory.
-3. Check the brief and current files. If several tasks are open, select the one you want.
-
-To inspect or resume manually
-
-```sh
 node "$CM" list
-node "$CM" resume TASK_ID
 node "$CM" preview TASK_ID
+node "$CM" resume TASK_ID
+node "$CM" rules
+node "$CM" review TASK_ID
+node "$CM" uninstall --client codex
 ```
 
-Replace `TASK_ID` with an ID from `list`. Review a proposed decision in your own terminal with `node "$CM" review TASK_ID`. Use `history TASK_ID` to see earlier choices and `finish TASK_ID` to close a completed task.
+`doctor` checks installed files. `preview` reads a brief without selecting a task. Uninstall removes the integration and preserves checkpoints.
 
-If nothing was saved, create a checkpoint manually. Replace `TASK_ID` and `revision` with the values returned by `start`.
+## Where does memory live?
 
-```sh
-printf '%s' '{"goal":"Fix retry handling"}' | node "$CM" start
-printf '%s' '{"id":"TASK_ID","revision":1,"eventId":"retry-1","delta":{"done":["Found the failure"],"next":"Run retry tests"}}' | node "$CM" checkpoint
-```
+- **Private by default.** Checkpoints stay outside the repository in `~/.context-machine-memory/memory.sqlite`. No separate memory service or account is required. Hosted agents may send retrieved text to their providers. Keep secrets out of checkpoints.
+- **Shared across local worktrees.** A normalized Git `origin` identifies the project across branches, worktrees and matching clones. With no usable remote, Context Machine uses the Git common directory. The source branch and worktree stay visible.
+- **Conflicts stay visible.** When instructions with the same topic overlap and disagree, review them in your terminal. Override supersedes the listed rules across their full scope. Keep both preserves both choices and their sources. Detection depends on the agent using a consistent topic.
 
-Run `node "$CM" rules` to see project instructions and their source branch and worktree. When instructions conflict, review can override the old rules or keep both. Agents should show both whenever the conflict is relevant.
+## Which part should I install?
 
-Memory stays on your machine by default in `~/.context-machine-memory`. Your agent may send retrieved context to its model provider. Keep secrets out of checkpoints. To remove an integration, run `node "$CM" uninstall --client codex`. This leaves your saved tasks intact.
+| I want to… | Start here |
+| --- | --- |
+| Continue a coding task in another agent on this machine | [Local handoff CLI](#install-local-memory) |
+| Share reviewed fixes and decisions with teammates | [Four Agent Skills and the Codex plugin](TEAM_MEMORY_SKILLS.md) |
+| Read, search and patch Markdown project notes over the Model Context Protocol | [ContextEngine MCP](docs/contextengine-mcp.md) |
 
-## Team memory skills and ContextEngine MCP
+Team skills and MCP are optional. Neither automatically publishes your personal checkpoints.
 
-Capture structured project context and let AI coding agents retrieve or act on it later.
+## Contribute
 
-This repo currently ships text capture/storage and an MCP server for project context. Recorder, audio storage/upload, transcription, and a mobile UI are future client work.
-
-| Skill | Purpose | Implicit use |
-|---|---|---:|
-| `team-project-memory` | Routes project-context work to the smallest specialized skill | Yes |
-| `team-memory-search` | Searches stored project context before investigation | Yes, read-only |
-| `team-memory-capture` | Drafts compact verified reusable learnings | No |
-| `team-memory-maintenance` | Sets up and maintains the project-context store | No |
-
-These skills follow the open [Agent Skills specification](https://agentskills.io/specification) and do not require the ContextEngine MCP server.
-
-## Current boundary
-
-- Available now: text capture/storage, MCP tools and resources, and the packaged skills in this repo.
-- Future client work: recorder, audio upload/storage, transcription, and a mobile UI.
-- Not promised here: automatic voice capture or working iOS integration.
-
-Direct skill pages:
-
-- [`team-project-memory`](https://skills.sh/meharajM/context-machine/team-project-memory)
-- [`team-memory-search`](https://skills.sh/meharajM/context-machine/team-memory-search)
-- [`team-memory-capture`](https://skills.sh/meharajM/context-machine/team-memory-capture)
-- [`team-memory-maintenance`](https://skills.sh/meharajM/context-machine/team-memory-maintenance)
-
-These skills follow the open [Agent Skills specification](https://agentskills.io/specification) and do not require the optional ContextEngine MCP server.
-
-
-## Install
-
-### List the repository's skills
-
-```bash
-npx skills add meharajM/context-machine --list
-```
-
-### Install all four skills for all supported agents
-
-```bash
-npx skills add meharajM/context-machine --all
-```
-
-### Install all four skills for Codex
-
-```bash
-npx skills add meharajM/context-machine --skill '*' --agent codex -g -y
-```
-
-### Install one skill
-
-```bash
-npx skills add meharajM/context-machine --skill team-memory-search --agent codex -g -y
-```
-
-### Use without installing
-
-```bash
-npx skills use meharajM/context-machine --skill team-memory-search --agent codex
-```
-
-## Discover
-
-After the repository has been seen by skills.sh telemetry:
-
-- Repository page: <https://skills.sh/meharajM/context-machine>
-- Search: `npx skills find team-memory --owner meharajM`
-
-The skills.sh index is telemetry-driven and cached, so first-time search results can appear after the initial installation rather than immediately.
-
-## Codex plugin bundle
-
-Install all four skills as one Codex plugin:
-
-```bash
-codex plugin marketplace add meharajM/context-machine --ref main
-codex plugin add team-project-memory@context-machine-team
-```
-
-After installation, start a new Codex thread so the skill list refreshes.
-
-## Skill-only npm package
-
-The optional npm discovery package mirrors the same four skills:
-
-```bash
-npm view @mhrj/team-project-memory-skill
-```
-
-Current repository package version: `0.2.0`.
-
-## ContextEngine MCP
-
-This repo also contains the ContextEngine MCP server. It is the current text/project-context host for capture, read, search, and patch workflows.
-
-```bash
-npm install -g @mhrj/contextengine-mcp
-```
-
-Or run it without a global install:
-
-```bash
-npx -y @mhrj/contextengine-mcp
-```
-
-## MCP config
-
-```json
-{
-  "mcpServers": {
-    "contextengine": {
-      "command": "npx",
-      "args": ["-y", "@mhrj/contextengine-mcp"]
-    }
-  }
-}
-```
-
-To store data somewhere other than `~/.contextengine`, pass `--root`:
-
-```json
-{
-  "mcpServers": {
-    "contextengine": {
-      "command": "npx",
-      "args": ["-y", "@mhrj/contextengine-mcp", "--root", "/path/to/context-root"]
-    }
-  }
-}
-```
-
-## Configuration
-
-Config is loaded from `~/.contextengine.json` by default, with env vars overriding file values and `--root` taking final precedence.
-
-Example config:
-
-```json
-{
-  "root": "~/.contextengine",
-  "sync": {
-    "mode": "git",
-    "repo": "git@github.com:you/context.git",
-    "branch": "main",
-    "autoPush": true
-  },
-  "storage": {
-    "mode": "global"
-  },
-  "patches": {
-    "expiryDays": 30
-  }
-}
-```
-
-Example env vars:
-
-```bash
-CONTEXT_ENGINE_ROOT=~/.contextengine
-CONTEXT_ENGINE_SYNC_MODE=git
-CONTEXT_ENGINE_GIT_REPO=git@github.com:you/context.git
-CONTEXT_ENGINE_GIT_BRANCH=main
-CONTEXT_ENGINE_GDRIVE_FOLDER_ID=folder-id
-CONTEXT_ENGINE_GDRIVE_CREDENTIALS=~/.contextengine/.gdrive-credentials.json
-```
-
-## Context tools
-
-| Tool | Purpose |
-|------|---------|
-| `init_context` | Create a new project context with default sections and directories. |
-| `read_context` | Read the full `context.md` or a single topic section. |
-| `append_capture` | Append a timestamped note under a topic, optionally mirrored into `sources/`. |
-| `search_context_topics` | Search `context.md` and archived `topics/` files. |
-| `log_agent_outcome` | Append a structured agent outcome tagged with `session_id`. |
-| `compact_topic` | Archive an old topic body and replace it with a summary. |
-| `propose_context_patch` | Submit a full proposed `context.md` body and store a reviewable diff. |
-| `list_pending_patches` | List pending patches and clean up expired ones. |
-| `reject_context_patch` | Reject a pending patch. |
-| `apply_context_patch` | Apply a pending patch to `context.md`. |
-| `undo_context_patch` | Restore the latest `context.md` backup. |
-
-## Legacy compatibility
-
-The server also ships the original `agent-loop-mcp` workflow so existing clients can migrate without breaking.
-
-| Tool | Purpose |
-|------|---------|
-| `init_loop` | Start a legacy loop session. |
-| `log_step` | Append a step to active context and enforce self-healing on failures. |
-| `compact_memory` | Summarize the active context into compacted history. |
-| `report_blocker` | Mark a loop session as blocked. |
-| `resume_loop` | Resume a blocked loop with human input. |
-| `get_tool_suggestions` | Return fallback guidance when an agent is stuck. |
-
-Legacy resource:
-
-| Resource | Purpose |
-|----------|---------|
-| `loop://{session_id}` | Read the raw markdown state of a legacy loop session. |
-
-Context resource:
-
-| Resource | Purpose |
-|----------|---------|
-| `contextengine://{project}/context` | Read the markdown state of a project context. |
-
-## Recommended workflow
-
-1. Call `init_context` once per project.
-2. Start each session with `read_context`.
-3. Use `append_capture` or `log_agent_outcome` for append-only facts.
-4. Use `propose_context_patch` for broader edits that should be reviewed.
-5. Use `list_pending_patches`, then `apply_context_patch` or `reject_context_patch` on explicit approval.
-6. Use `compact_topic` when sections become too large.
-
-## Product brief
-
-See [docs/team-project-memory-v1.md](docs/team-project-memory-v1.md) for the concise product brief, target user, core flow, MVP scope, non-goals, and validation criteria.
-
-## Sync modes
-
-### Git
-
-Set:
-
-```json
-{
-  "sync": {
-    "mode": "git",
-    "repo": "git@github.com:you/context.git",
-    "branch": "main",
-    "autoPush": true
-  }
-}
-```
-
-Behavior:
-
-- Initializes a git repo under the context root if needed.
-- Sets a local sync identity if none is configured.
-- Stages and commits changed files.
-- Pushes to the configured branch.
-
-### Google Drive
-
-Set:
-
-```json
-{
-  "sync": {
-    "mode": "gdrive",
-    "gdriveFolderId": "your-folder-id",
-    "gdriveCredentials": "~/.contextengine/.gdrive-credentials.json",
-    "autoPush": true
-  }
-}
-```
-
-Behavior:
-
-- Uploads each `projects/<project>/context.md` to the configured Drive folder as `<project>-context.md`.
-- Updates existing files in place when names match.
-- Run `npm run smoke:gdrive` with real `CONTEXT_ENGINE_GDRIVE_FOLDER_ID` and `CONTEXT_ENGINE_GDRIVE_CREDENTIALS` to validate a live upload and clean up the smoke file.
-
-## Onboarding checklist
-
-- Install the server or configure `npx`.
-- Create `~/.contextengine.json` or set the relevant env vars.
-- Decide whether sync should be `none`, `git`, or `gdrive`.
-- Run `init_context` for the first project.
-- Confirm `read_context` returns the created document.
-- If you rely on review gates, use `propose_context_patch` instead of broad direct rewrites.
-
-## Development
-
-```bash
-npm install
-npm run lint
-npm test
-npm run build
-npm run smoke:mcp
-npm run test:integration
-npm run smoke:protocol
-npm run smoke:package
-npm run verify
-npm publish --dry-run --access public
-
-# Optional, requires live Google Drive credentials
-npm run smoke:gdrive
-```
-
-## Current verification
-
-This list describes local verification for a beta candidate. It is not a full
-public-release claim by itself: production Drive support still needs a live
-`npm run smoke:gdrive` pass with real credentials, and full public release
-readiness still depends on the host, mobile, and PMF field gates in
-`docs/release-gate.md`.
-
-- Build: `npm run build`
-- Test suite: `npm test`
-- MCP stdio smoke: `npm run smoke:mcp`
-- MCP integration and concurrency subset: `npm run test:integration`
-- Raw MCP protocol smoke against the built server: `npm run smoke:protocol`
-- Packed npm artifact smoke after `npm pack` + install: `npm run smoke:package`
-- Full local validation pipeline: `npm run verify`
-- Git sync: covered by an automated local bare-remote test
-- Google Drive sync: create/update behavior is covered by automated tests; production Drive support should only be claimed after `npm run smoke:gdrive` passes with real `CONTEXT_ENGINE_GDRIVE_FOLDER_ID` and `CONTEXT_ENGINE_GDRIVE_CREDENTIALS`
-
-## Further reading
-
-See the [local handoff guide](docs/personal-context-memory.md) for troubleshooting and decision review.
+[Report a reproducible handoff issue](https://github.com/meharajM/context-machine/issues/new) with your OS, Node version, agent version and sanitized steps. Leave out transcripts, credentials and private project paths. See [contributing](CONTRIBUTING.md) for the development workflow.

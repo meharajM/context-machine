@@ -4,12 +4,26 @@
   "groupings": [
     {
       "title": "Team Project Memory",
-      "description": "Token-efficient shared project memory split into routing, retrieval, capture, and maintenance skills.",
+      "description": "Agent Skills for coding teams to find earlier fixes, capture verified decisions and maintain shared project memory.",
       "skills": [
         "team-project-memory",
         "team-memory-search",
         "team-memory-capture",
         "team-memory-maintenance"
+      ]
+    },
+    {
+      "title": "Local coding agent handoffs",
+      "description": "Resume private tasks across coding agents on the same machine. Requires the Context Machine CLI.",
+      "skills": [
+        "context-machine-memory"
+      ]
+    },
+    {
+      "title": "ContextEngine MCP",
+      "description": "Search and update project notes using the MCP server.",
+      "skills": [
+        "contextengine"
       ]
     }
   ]

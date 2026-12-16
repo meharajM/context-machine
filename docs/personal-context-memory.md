@@ -4,9 +4,10 @@ Context Machine Memory stores private task checkpoints on this machine and lets 
 
 ## Try a manual handoff
 
-Build with `npm run build`. Use the compiled CLI from the repository, or install the package locally to get the `context-machine-memory` binary. In a disposable Git worktree:
+Use the [source setup](../README.md#install-local-memory) first. The examples below use `context-machine-memory` as shorthand for the compiled CLI. If you followed the source setup, define this shell function in the same terminal. Run the example in a disposable Git project.
 
 ```sh
+context-machine-memory() { node "$CM" "$@"; }
 context-machine-memory enroll
 printf '%s' '{"goal":"Fix retry handling","constraints":["Keep existing dependencies"]}' | context-machine-memory start
 context-machine-memory resume
@@ -26,9 +27,9 @@ For multiple open tasks, resume with the selected ID. Use `context-machine-memor
 
 From the enrolled project, run `context-machine-memory setup --client codex --dry-run` or substitute `claude`, `copilot` or `opencode`. Review the paths, then repeat without `--dry-run` to install project hooks and the skill. Run `context-machine-memory doctor --client codex` to inspect wiring. Use `context-machine-memory uninstall --client codex` to remove owned wiring. Uninstall leaves stored tasks intact.
 
-For Copilot CLI, trust the project folder before expecting repository hooks to run. Review the installed files and host trust prompts. The OpenCode project default is set in `opencode.json` to `opencode/deepseek-v4.1-flash-free`. An existing session's selected model can override that default.
+For Copilot CLI, trust the project folder before expecting repository hooks to run. Review the installed files and host trust prompts. OpenCode uses the model selected in your own project or session.
 
-This checkout is enrolled and wired for all four clients. Its generated hook and agent files contain absolute paths to the local Node executable and compiled CLI. Rebuild after source changes. On another machine, remove the generated wiring with the old installation state and run setup again using that machine's paths. Without a globally installed binary, run `node build/context-memory/cli.js` from this checkout in place of `context-machine-memory`.
+The wizard installs the runtime in `~/.context-machine-cli`. Generated hooks and agent definitions use absolute paths. Rerun setup if Node moves. Run setup separately in each worktree that needs hooks. Integration files may appear in Git status. Keep machine-specific files out of shared commits.
 
 The prompt hook recognizes explicit resume phrases. For Copilot, a new session can receive the brief at session start. In an active chat, the next successful tool result carries the brief after an explicit resume request. If no tool runs, use the CLI to resume. Unrelated prompts receive no brief. Hooks require a host version that supports the configured events and may require project trust or approval. For Copilot, the first recognized successful file edit creates a minimal recovery task when the session has no binding. The helper can enrich it with goals, decisions and checks through the skill or CLI. Other clients still rely on a saved task for recovery. An unexpected exit can recover only previously saved information and observed file metadata. Hosted agents may transmit retrieved context to their model provider.
 

@@ -1,8 +1,8 @@
 {
   "name": "@mhrj/team-project-memory-skill",
   "version": "0.2.0",
-  "description": "Open Agent Skills for structured project-context retrieval, capture, and maintenance",
-  "homepage": "https://skills.sh/meharajM/context-machine",
+  "description": "Agent Skills for coding teams to find earlier fixes, capture verified decisions and maintain shared project memory.",
+  "homepage": "https://meharajm.github.io/context-machine/#tools",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/meharajM/context-machine.git",
@@ -17,31 +17,16 @@
     "LICENSE"
   ],
   "keywords": [
-    "ai-agents",
     "agent-skills",
-    "ai-agent-skills",
-    "skills",
-    "skills-sh",
     "team-memory",
     "project-memory",
-    "shared-memory",
     "agent-memory",
-    "multi-agent-memory",
-    "agent-swarms",
-    "team-knowledge-graph",
-    "knowledge-base",
     "debugging",
-    "debugging-history",
-    "failed-attempts",
-    "solved-bugs",
-    "repo-learnings",
-    "token-efficiency",
     "codex",
     "claude-code",
-    "cursor",
-    "copilot",
-    "devin",
-    "cline"
+    "github-copilot",
+    "skills-sh",
+    "context-machine"
   ],
   "author": "mhrj",
   "license": "MIT"

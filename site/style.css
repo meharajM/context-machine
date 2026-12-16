@@ -1,0 +1,89 @@
+@font-face{font-family:Space;src:url(fonts/space-grotesk.woff2) format("woff2");font-weight:300 700;font-display:swap}
+@font-face{font-family:DM;src:url(fonts/dm-sans.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{--paper:#fcf8ed;--ink:#172d30;--accent:#116b5d;--orange:#ff794c;--rule:#a3afa4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:18px/1.55 DM,sans-serif}
+.wrap{width:min(1160px,89%);margin:auto}
+a{color:inherit;text-decoration-thickness:1px;text-underline-offset:5px;font-weight:680}
+a:hover{color:var(--accent)}
+:focus-visible{outline:3px solid #ba470a;outline-offset:4px}
+header,nav,.actions,.brand,footer,.shell>div{display:flex;align-items:center}
+header,footer{padding:23px 0;justify-content:space-between;font-size:16px}
+header{border-bottom:1.5px solid var(--ink)}
+nav,.actions,footer{gap:clamp(18px,3vw,40px)}
+header a,.brand,.button,.links a,footer a{text-decoration:none}
+.brand{gap:10px;font:700 23px Space,sans-serif;letter-spacing:-1.2px}
+.git{border:1.5px solid var(--ink);padding:9px 18px;border-radius:100px}
+.hero,.split{display:grid;align-items:center;grid-template-columns:1.12fr 1fr;gap:3%}
+.hero{padding:clamp(46px,5vw,84px) 0}
+.hero>div,.split>div{min-width:0}
+.art{width:100%;height:auto}
+.label{font:700 13px/1.5 Space,sans-serif;letter-spacing:.12em;text-transform:uppercase;display:flex;align-items:center;gap:10px;color:var(--accent)}
+.led{width:11px;height:11px;background:var(--orange);border:1.6px solid var(--ink);border-radius:50%}
+h1,h2,h3{font-family:Space,sans-serif;font-weight:700;line-height:1.04;letter-spacing:-.061em;text-wrap:balance}
+h1{font-size:clamp(50px,5.66vw,74px);margin:.36em 0 .3em}
+em{font-style:normal;color:var(--accent)}
+p{color:#394e4c;margin:1em 0;max-width:50ch}
+.hero p{font-size:clamp(18px,1.52vw,21px);max-width:44ch}
+.actions{margin-top:34px;font-size:17px}
+.button{display:inline-flex;align-items:center;gap:24px;background:var(--orange);color:var(--ink);border:2px solid var(--ink);border-radius:8px;padding:13px 22px;box-shadow:3px 4px var(--ink);transition:transform .17s}
+.button:hover{transform:translateY(-2px);color:var(--ink)}
+section{border-block-start:1.5px solid var(--ink);padding:clamp(58px,6.5vw,94px) 0}
+.split{grid-template-columns: .86fr 1.14fr;gap:9%;align-items:start}
+h2{font-size:clamp(38px,3.95vw,52px);margin:18px 0}
+h3{font-size:24px;letter-spacing:-.04em;margin:0}
+#handoff{background:#deeee3}
+.demo{background:#fffdf5;border:2px solid var(--ink);border-radius:12px;box-shadow:5px 6px var(--ink);overflow:hidden}
+.controls:not([hidden]){display:flex;border-bottom:2px solid var(--ink)}
+button{cursor:pointer;color:inherit;border:none;font:inherit;font-weight:680;background:transparent}
+.controls button{flex:1;padding:15px 3px;font-size:16px}
+.controls button+button{border-left:1px solid var(--ink)}
+.controls button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+.controls button:focus-visible{outline-offset:-5px;outline-color:var(--orange)}
+article{padding:30px;min-height:300px}
+article p{font-size:19px;min-height:3em}
+dl{display:grid;grid-template-columns:auto 1fr;gap:10px 22px;font-size:16px;margin-bottom:0}
+dt{color:var(--accent);font-weight:700}
+dd{margin:0}
+.shell{background:var(--ink);color:#fcf8ed;padding:14px 22px 22px;border-radius:10px}
+.shell>div{justify-content:space-between;font-size:15px;color:#95e1c9;border-bottom:1px solid #4b6463;padding-bottom:8px}
+.shell button{padding:8px 0;color:#ffe1a5}
+pre,code{font-family:ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+pre{white-space:pre-wrap;line-height:1.75;font-size:14px;margin:16px 0 0}
+p code{font-size:.86em}
+#tools{background:#f6edda}
+.links a,details{display:block;border-top:1px solid var(--rule);padding:20px 0}
+.links a{font-weight:400;font-size:17px}
+.links strong,summary{font-weight:700;font-size:20px;cursor:pointer}
+.links strong{display:block;margin-bottom:5px}
+.links span{float:right}
+summary::marker{color:var(--accent)}
+footer{border-top:1px solid var(--ink);padding:32px 0 44px;flex-wrap:wrap}
+footer .brand{margin-right:auto;font-size:20px}
+@media(max-width:850px){
+ .hero,.split{grid-template-columns:1fr;gap:30px}
+ .hero{padding-bottom:28px}
+ .art{max-width:450px;justify-self:center}
+ h1{font-size:clamp(42px,8.9vw,70px)}
+ .hero p{max-width:52ch}
+ .brand{font-size:20px}
+ nav a:nth-child(1),nav a:nth-child(3){display:none}
+ header{padding:17px 0}
+ .links a:first-child,details:first-child{border-top:0;padding-top:0}
+ footer .brand{width:100%}
+}
+@media(max-width:510px){
+ body{font-size:17px}
+ .label{font-size:11px;letter-spacing:.095em}
+ nav,.actions{gap:16px;font-size:15px}
+ .git{padding:7px 10px}
+ .brand{font-size:18px;gap:6px}
+ .brand img{width:26px}
+ .button{gap:12px;padding:12px 15px}
+ article{padding:20px;min-height:355px}
+ dl{gap:10px 13px;font-size:15px}
+ .shell{padding:13px 15px 19px}
+ pre{font-size:13px}
+ .controls button{font-size:14px}
+}
+@media(max-width:375px){nav a:nth-child(2){display:none}.actions{flex-wrap:wrap}h1{font-size:11vw}}

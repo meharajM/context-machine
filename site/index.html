@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Context Machine | Local memory for AI coding agents</title>
+<meta name="description" content="Save a coding task in Codex and resume in OpenCode. Keep decisions, test results and next steps in local SQLite across Git branches and worktrees.">
+<link rel="canonical" href="https://meharajm.github.io/context-machine/">
+<link rel="alternate" type="text/markdown" href="agents.md" title="Guide for coding agents">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<meta name="theme-color" content="#fcf8ed">
+<meta property="og:title" content="Context Machine · Local memory for AI coding agents">
+<meta property="og:description" content="Switch from Codex to OpenCode with the last decision, test result and next step ready to go.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://meharajm.github.io/context-machine/">
+<meta property="og:image" content="https://meharajm.github.io/context-machine/preview.png">
+<meta property="og:image:alt" content="Context Machine. Switch agents. Keep your place. A checkpoint moves from Codex to OpenCode.">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context":"https://schema.org",
+  "@type":"SoftwareSourceCode",
+  "name":"Context Machine",
+  "description":"Local project memory for AI coding agents across Git branches and worktrees.",
+  "url":"https://meharajm.github.io/context-machine/",
+  "codeRepository":"https://github.com/meharajM/context-machine",
+  "license":"https://github.com/meharajM/context-machine/blob/main/LICENSE",
+  "programmingLanguage":"TypeScript",
+  "runtimePlatform":"Node.js 24+",
+  "author":{"@type":"Person","name":"meharajM","url":"https://github.com/meharajM"}
+}
+</script>
+</head>
+<body>
+<header class="wrap"><a class="brand" href="./"><img src="mark.svg" alt="" width="33" height="33">Context Machine</a>
+<nav aria-label="Main"><a href="#handoff">Example</a><a href="#install">Install</a><a href="agents.md">For agents</a><a class="git" href="https://github.com/meharajM/context-machine">GitHub ↗</a></nav></header>
+<main>
+<div class="hero wrap">
+<div>
+<div class="label"><span class="led"></span> Local memory for AI coding agents</div>
+<h1>Switch agents.<br><em>Keep your place.</em></h1>
+<p>Save a task in Codex and pick it up in OpenCode. Context Machine keeps the last decision, test result and next step with your Git project on this computer.</p>
+<div class="actions"><a class="button" href="#install">Get started <span>↓</span></a><a href="#handoff">See a handoff →</a></div>
+</div>
+<img class="art" src="checkpoint.svg" width="540" height="485" alt="A floppy disk labeled Retry fix carries the decision to use operation IDs from Codex to OpenCode.">
+</div>
+<section id="handoff">
+<div class="wrap split">
+<div><div class="label">01 &nbsp;/&nbsp; Example handoff</div>
+<h2>Where did the retry fix leave off?</h2>
+<p>You fixed a duplicate delivery bug on another branch. Before switching tools, ask Codex to save a checkpoint. In OpenCode, say <strong>“Continue where I left off.”</strong></p>
+<p>Explore what each agent sees in this example.</p></div>
+<div class="demo">
+<div class="controls" aria-label="Example steps" role="group" hidden><button type="button" aria-pressed="true">1. Save</button><button type="button" aria-pressed="false">2. Resume</button><button type="button" aria-pressed="false">3. Check</button></div>
+<div aria-live="polite">
+<article><h3>Codex · fix/retries</h3><p>“Save the decision, the failed check and what I should try next.”</p><dl><dt>Decision</dt><dd>Use operation IDs. Timestamps collided.</dd><dt>Last check</dt><dd>Retry test failed before the edit.</dd><dt>Next</dt><dd>Rerun the retry test.</dd></dl></article>
+<article><h3>OpenCode · main</h3><p>“Continue where I left off.”</p><dl><dt>Task</dt><dd>Prevent duplicate deliveries.</dd><dt>Saved from</dt><dd>fix/retries · api-retry worktree</dd><dt>Decision</dt><dd>Use operation IDs. Check whether the fix is in this checkout.</dd></dl></article>
+<article><h3>OpenCode · main</h3><p>“The retry code here still uses timestamps. The change is in the other worktree.”</p><dl><dt>Next</dt><dd>Open the worktree with the fix and rerun the retry test.</dd><dt>Why</dt><dd>A saved test result describes the files at the time of the check.</dd></dl></article>
+</div>
+</div></div>
+</section>
+<section id="install"><div class="wrap split">
+<div><div class="label">02 &nbsp;/&nbsp; Install from source</div><h2>Set up your project.</h2>
+<p>Use Git, npm and Node.js 24 or newer on macOS or Linux. Open a terminal in the Git project where you want to use memory.</p>
+<p>Already cloned Context Machine into your home directory? Skip the first line.</p></div>
+<div><div class="shell"><div><span>Terminal</span><button id="copy" hidden>Copy commands</button></div><pre tabindex="0"><code>git clone --depth 1 https://github.com/meharajM/context-machine.git "$HOME/context-machine"
+npm --prefix "$HOME/context-machine" ci
+npm --prefix "$HOME/context-machine" run build:cli
+CM="$HOME/context-machine/packages/context-machine-cli/dist/build/context-memory/cli.js"
+node "$CM" setup</code></pre></div>
+<p>Press Enter to configure detected agents, or select numbers. Review and approve the hooks in each agent. Run <code>node "$CM" list</code> in the same terminal after your first save.</p>
+<a href="https://github.com/meharajM/context-machine/blob/main/docs/personal-context-memory.md">Setup and troubleshooting ↗</a></div>
+</div></section>
+<section id="tools"><div class="wrap split"><div><div class="label">03 &nbsp;/&nbsp; Project memory</div><h2>Choose your workflow.</h2><p>The personal CLI, team skills and MCP server work independently.</p></div>
+<div class="links">
+<a href="agents.md"><strong>Personal task handoffs <span>→</span></strong>Resume private work across coding agents with the local CLI. Read the guide for agents.</a>
+<a href="https://github.com/meharajM/context-machine/blob/main/TEAM_MEMORY_SKILLS.md"><strong>Team skills and Codex plugin <span>↗</span></strong>Find earlier fixes and draft verified project decisions for teammates.</a>
+<a href="https://github.com/meharajM/context-machine/blob/main/docs/contextengine-mcp.md"><strong>ContextEngine MCP server <span>↗</span></strong>Search project notes and review Markdown patches in an MCP client.</a>
+</div></div></section>
+<section id="questions"><div class="wrap split"><div><div class="label">04 &nbsp;/&nbsp; Common questions</div><h2>Before you switch.</h2>
+<a href="https://github.com/meharajM/context-machine/blob/main/docs/choosing-agent-memory.md">Compare AI memory tools ↗</a></div>
+<div>
+<details open><summary>Which coding agents work?</summary><p>A live Codex CLI → OpenCode → Codex handoff passed. Claude Code and GitHub Copilot integrations are included. Their automatic handoffs still need live verification. Ask for a checkpoint before switching and confirm it with <code>list</code>.</p></details>
+<details><summary>Does memory go into Git?</summary><p>Private checkpoints live in <code>~/.context-machine-memory/memory.sqlite</code>. Setup writes hooks, skills and configuration in each worktree, which can appear in Git status. A hosted agent can send retrieved text to its model provider.</p></details>
+<details><summary>Can I resume in another worktree?</summary><p>Yes. A matching Git origin identifies the project across local clones. Without a usable origin, linked worktrees share the Git common directory. Setup is per worktree. The brief includes the source branch and worktree.</p></details>
+<details><summary>What if two instructions conflict?</summary><p>When two choices share a topic and their scopes overlap, review them in your terminal. You can override the listed rules or keep both with their sources. Detection relies on agents assigning the same topic.</p></details>
+</div></div></section>
+</main>
+<footer class="wrap"><a class="brand" href="./"><img src="mark.svg" alt="" width="27" height="27">Context Machine</a><a href="https://github.com/meharajM/context-machine/blob/main/LICENSE">MIT license</a><a href="https://github.com/meharajM/context-machine/blob/main/CONTRIBUTING.md">Contribute</a><a href="https://github.com/meharajM/context-machine/issues">Issues ↗</a></footer>
+<script>
+const steps = [...document.querySelectorAll('.controls button')];
+function selectStep(i) {
+  steps.forEach((button, j) => button.setAttribute('aria-pressed', String(i === j)));
+  document.querySelectorAll('.demo article').forEach((article, j) => article.hidden = i !== j);
+}
+steps.forEach((button,i) => button.onclick = () => selectStep(i));
+selectStep(0);
+document.querySelector('.controls').hidden = false;
+const copy = document.querySelector('#copy');
+copy.hidden = false;
+copy.onclick = async () => {
+  const code = document.querySelector('pre code');
+  try { await navigator.clipboard.writeText(code.textContent); copy.textContent = 'Copied ✓'; }
+  catch { window.getSelection().selectAllChildren(code); copy.textContent = 'Selected · use Copy'; }
+  setTimeout(() => copy.textContent = 'Copy commands', 2600);
+};
+</script>
+</body>
+</html>

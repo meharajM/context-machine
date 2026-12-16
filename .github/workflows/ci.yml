@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        node: ['18', '20', '22']
+        node: ['18', '20', '22', '24']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,7 +23,13 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
-      - run: npm test
+      # The personal CLI requires node:sqlite and POSIX file permissions.
+      - name: Test personal memory and MCP
+        if: runner.os != 'Windows' && (matrix.node == '22' || matrix.node == '24')
+        run: npm test
+      - name: Test the MCP server on its other supported platforms
+        if: runner.os == 'Windows' || matrix.node == '18' || matrix.node == '20'
+        run: npm test -- --exclude 'src/__tests__/context-memory-*.test.ts'
       - run: npm run build
       - run: npm run smoke:mcp
       - run: npm run smoke:protocol

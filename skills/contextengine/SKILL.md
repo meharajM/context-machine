@@ -10,9 +10,7 @@ metadata:
 
 # ContextEngine MCP
 
-Structured project-context layer for AI builders. Use it when a captured thought, note, or text transcript needs to become reusable project context through MCP.
-
-Current boundary: text capture/storage and MCP are available now. Recorder, audio storage/upload, transcription, and mobile UI are future client work. This skill does not imply automatic voice capture or working iOS integration.
+Search project notes, record outcomes and propose reviewable changes through the ContextEngine MCP server. See the [server reference](https://github.com/meharajM/context-machine/blob/main/docs/contextengine-mcp.md) for setup.
 
 ## When to use
 

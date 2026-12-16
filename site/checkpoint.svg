@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 485" fill="none">
+<title>Illustrated floppy disk labeled “Retry fix” moving between Codex and OpenCode</title>
+<defs>
+ <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(40)"><path stroke="#193035" stroke-width="1.5" d="M0 0V5"/></pattern>
+ <pattern id="dots" width="15" height="15" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1" fill="#34564f" opacity=".28"/></pattern>
+ <path id="disk" d="M21 0H276L320 44V308Q320 320 308 320H12Q0 320 0 308V12Q0 0 12 0Z"/>
+ <g id="star"><path d="M0-23Q2-2 21 0Q2 2 0 23Q-2 2-21 0Q-2-2 0-23Z" stroke="#172d30" stroke-width="3.5" fill="#ffd56c"/></g>
+</defs>
+<rect x="13" y="16" width="514" height="455" fill="url(#dots)"/>
+<g stroke="#172d30" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+<g transform="translate(99 98) rotate(-9 160 160)">
+ <use href="#disk" x="10" y="12" fill="#172d30"/>
+ <use href="#disk" fill="#6fc9b6"/>
+ <path d="M16 125V17H42M304 134V53L271 17M18 296h-5m288 0h5" stroke="#24806e"/>
+ <path d="M52 0h207v104q0 12-12 12H64q-12 0-12-12Z" fill="#224a48"/>
+ <path d="M73 0H259V98q0 9-9 9H82q-9 0-9-9Z" fill="#b5c8bf"/>
+ <path d="M84 4H191l-81 98H84ZM195 4h26l-81 98h-26Z" fill="#e4e7d9" stroke="none"/>
+ <rect x="204" y="15" width="34" height="76" rx="3" fill="#172d30"/>
+ <path d="M38 320V155q0-15 15-15h214q15 0 15 15v165Z" fill="#fff8e8"/>
+ <path d="M38 181v-26q0-15 15-15h214q15 0 15 15v26Z" fill="#ff7448"/>
+ <path d="M54 242H266M54 279H266" stroke-width="1.7" stroke="#99b3ab"/>
+ <g stroke="none" fill="#172d30" font-family="monospace" font-weight="bold">
+ <text x="54" y="166" font-size="15" letter-spacing="1">CHECKPOINT</text><text x="237" y="166" font-size="16">01</text>
+ <text x="55" y="229" font-size="33" font-family="sans-serif" letter-spacing="-1">Retry fix</text>
+ <text x="55" y="268" font-size="16">Use operation IDs</text>
+ </g>
+ <path d="m232 214 7 8 17-20" stroke="#11725f" stroke-width="6"/>
+ <path d="M52 295H198M52 303H152" stroke-width="2"/>
+ <path d="M290 264h17v15h-17zM13 264h14v15H13z" fill="#172d30"/>
+ <path d="m300 96-10 15h20Z" fill="#172d30" stroke-width="1.8"/>
+</g>
+<path d="M82 155C-7 149 22 293 91 285M452 287C534 244 492 152 443 149" stroke-dasharray="5 9"/>
+<path d="m77 274 16 11-15 11m376-158-14 11 13 12"/>
+<use href="#star" x="68" y="103"/><use href="#star" x="467" y="326"/>
+<use href="#star" transform="translate(496 300) scale(.46)"/>
+<g font-family="monospace" font-size="16" font-weight="bold" fill="#172d30">
+ <g transform="rotate(-4 145 54)"><rect x="77" y="30" width="145" height="42" rx="21" fill="#fffbf1"/><circle cx="102" cy="51" r="6" fill="#ff7448" stroke-width="2"/><text x="120" y="57" stroke="none">Codex</text><path d="M180 51h20m-8-7 8 7-8 7" stroke-width="2.5"/></g>
+ <g transform="rotate(4 380 422)"><rect x="312" y="402" width="177" height="43" rx="21" fill="#fffbf1"/><circle cx="337" cy="424" r="6" fill="#6fc9b6" stroke-width="2"/><text x="355" y="430" stroke="none">OpenCode</text><path d="M446 424h21m-8-7 8 7-8 7" stroke-width="2.5"/></g>
+</g>
+</g></svg>
