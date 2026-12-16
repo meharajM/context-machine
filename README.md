@@ -303,3 +303,7 @@ readiness still depends on the host, mobile, and PMF field gates in
 - Full local validation pipeline: `npm run verify`
 - Git sync: covered by an automated local bare-remote test
 - Google Drive sync: create/update behavior is covered by automated tests; production Drive support should only be claimed after `npm run smoke:gdrive` passes with real `CONTEXT_ENGINE_GDRIVE_FOLDER_ID` and `CONTEXT_ENGINE_GDRIVE_CREDENTIALS`
+
+## Context Machine Memory
+
+See [the local handoff guide](docs/personal-context-memory.md) for setup and usage.

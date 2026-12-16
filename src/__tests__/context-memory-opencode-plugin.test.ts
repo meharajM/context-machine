@@ -1,0 +1,96 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { expect, test } from 'vitest';
+
+test('native hooks resume, launch once with permission, and queue path-only updates', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'context-memory-opencode-plugin-'));
+  try {
+    const cli = path.join(root, 'cli.cjs');
+    const log = path.join(root, 'calls');
+    fs.writeFileSync(cli, `const fs = require('node:fs'); let input = ''; process.stdin.on('data', x => input += x); process.stdin.on('end', () => { if (!input) { console.log('[]'); return; } fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(JSON.parse(input)) + '\\n'); if (process.argv.at(-1) === 'UserPromptSubmit') console.log(JSON.stringify({hookSpecificOutput:{additionalContext:'stored brief'}})); });`);
+    fs.writeFileSync(path.join(root, 'redact.js'), 'exports.redactText = text => text;');
+    const template = fs.readFileSync(path.resolve('integrations/opencode/context-memory.js'), 'utf8')
+      .replace("'__CONTEXT_MEMORY_NODE__'", JSON.stringify(process.execPath)).replace("'__CONTEXT_MEMORY_CLI__'", JSON.stringify(cli));
+    const plugin = path.join(root, 'plugin.mjs');
+    fs.writeFileSync(plugin, template);
+    const { default: memoryPlugin } = await import(pathToFileURL(plugin).href);
+    const hooks: Record<string, (event: any) => any> = {};
+    const calls: any[] = [];
+    let childCount = 0;
+    let holdNext = false;
+    let release: (() => void) | undefined;
+    await memoryPlugin.setup({
+      location: { directory: root },
+      session: {
+        hook: async (name: string, fn: (event: any) => any) => { hooks[name] = fn; },
+        get: async ({ sessionID }: any) => ({ id: sessionID, parentID: sessionID === 'child' ? 'ses_123' : undefined }),
+        interrupt: async (input: any) => { calls.push(['interrupt', input]); },
+        create: async (input: any) => { calls.push(['create', input]); return { id: 'ses_child_' + ++childCount }; },
+        prompt: async (input: any) => {
+          calls.push(['prompt', input]);
+          if (holdNext) { holdNext = false; await new Promise<void>(resolve => { release = resolve; }); }
+        },
+      },
+      permission: { assert: async (input: any) => { calls.push(['permission', input]); if (input.sessionID === 'denied') throw new Error('Denied'); } },
+      tool: { hook: async (name: string, fn: (event: any) => any) => { hooks[name] = fn; } },
+    });
+    const waitFor = async (check: () => boolean) => {
+      for (let i = 0; i < 100 && !check(); i++) await new Promise(r => setTimeout(r, 20));
+      expect(check()).toBe(true);
+    };
+    await hooks.prompt({ sessionID: 'ses_123', prompt: { text: 'Continue the previous task. Check tests.' } });
+    const event = { sessionID: 'ses_123', agent: 'build', model: { id: 'free', providerID: 'opencode' }, system: [] as { text: string }[], messages: [{ role: 'user', content: 'Continue the previous task. Check tests.' }] };
+    await hooks.context(event);
+    const next = { ...event, system: [] as { text: string }[] };
+    await hooks.context(next);
+    expect(next.system.some(x => x.text === 'stored brief')).toBe(false);
+    await hooks.context({ ...event, messages: [{ role: 'user', content: '<background-result kind=\"subagent\">Done</background-result>', metadata: { source: 'subagent' } }] });
+    expect(event.system.some(x => x.text === 'stored brief')).toBe(true);
+    await waitFor(() => calls.some(x => x[0] === 'prompt'));
+    expect(calls.filter(x => x[0] === 'create')).toHaveLength(1);
+    expect(calls[1][1].model).toEqual(event.model);
+    expect(calls[0][0]).toBe('permission');
+    await hooks['execute.after']({ status: 'error', tool: 'write', input: { path: 'bad' }, sessionID: 'ses_123' });
+    await hooks['execute.after']({ status: 'completed', tool: 'patch', sessionID: 'ses_123',
+      input: { patchText: '*** Begin Patch\n*** Update File: src/a.ts\n*** Add File: src/b.ts\n+secret content\n*** End Patch' } });
+    await hooks['execute.after']({ status: 'completed', tool: 'shell', sessionID: 'ses_123', input: { command: 'node --test' }, result: { output: { exitCode: 0 } } });
+    await hooks['execute.after']({ status: 'completed', tool: 'shell', sessionID: 'ses_123', input: { command: 'node --test && echo secret' }, result: { output: { exitCode: 0 } } });
+    hooks['experimental.idle']({ sessionID: 'ses_123' });
+    await waitFor(() => calls.filter(x => x[0] === 'prompt').length === 2);
+    await waitFor(() => fs.existsSync(log) && fs.readFileSync(log, 'utf8').trim().split('\n').length >= 2);
+    const logCalls = fs.readFileSync(log, 'utf8').trim().split('\n').map(s => JSON.parse(s));
+    expect(logCalls.map(c => c.hook_event_name)).toEqual(['UserPromptSubmit', 'PostToolUse']);
+    expect(logCalls[1].tool_input.command).toContain('*** Update File: src/a.ts');
+    expect(logCalls[1].tool_input.command).toContain('*** Update File: src/b.ts');
+    expect(JSON.stringify(calls)).not.toContain('secret content');
+    expect(calls.at(-1)[1].text).toContain('src/a.ts');
+    expect(calls.at(-1)[1].text).toContain('\"name\":\"node --test\",\"result\":\"passed\"');
+    expect(calls.find(x => x[0] === 'prompt')[1].text).toContain('Resume the task');
+    await hooks.prompt({ sessionID: 'child', prompt: { text: 'Continue' } });
+    await hooks.context({ sessionID: 'child', agent: 'general', system: [] });
+    await hooks.prompt({ sessionID: 'ses_123', prompt: { text: 'Also add a test' } });
+    await hooks.context({ sessionID: 'ses_123', agent: 'build', system: [], messages: [{ role: 'user', content: 'Also add a test' }] });
+    expect(calls.filter(x => x[0] === 'create')).toHaveLength(1);
+    await hooks.prompt({ sessionID: 'ses_123', prompt: { text: 'New task: add a parser' } });
+    const after = { sessionID: 'ses_123', agent: 'build', system: [] as { text: string }[], messages: [{ role: 'user', content: 'New task: add a parser' }] };
+    await hooks.context(after);
+    expect(after.system.some(x => x.text === 'stored brief')).toBe(false);
+    await waitFor(() => calls.filter(x => x[0] === 'prompt').length === 3);
+    expect(calls.filter(x => x[0] === 'create')).toHaveLength(2);
+    expect(calls.at(-1)[1].text).toContain('Start a NEW task');
+    await hooks.context({ sessionID: 'denied', agent: 'build', system: [], messages: [{ role: 'user', content: 'New task' }] });
+    await waitFor(() => calls.some(x => x[0] === 'permission' && x[1].sessionID === 'denied'));
+    expect(calls.filter(x => x[0] === 'create')).toHaveLength(2);
+    holdNext = true;
+    await hooks.prompt({ sessionID: 'ses_123', prompt: { text: 'New task: third' } });
+    await hooks.context({ sessionID: 'ses_123', agent: 'build', system: [], messages: [{ role: 'user', content: 'New task: third' }] });
+    await waitFor(() => !!release);
+    await hooks.prompt({ sessionID: 'ses_123', prompt: { text: 'New task: fourth' } });
+    await hooks.context({ sessionID: 'ses_123', agent: 'build', system: [], messages: [{ role: 'user', content: 'New task: fourth' }] });
+    await waitFor(() => calls.some(x => x[0] === 'interrupt' && x[1].sessionID === 'ses_child_3'));
+    release?.();
+    await waitFor(() => calls.filter(x => x[0] === 'interrupt' && x[1].sessionID === 'ses_child_3').length === 2);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

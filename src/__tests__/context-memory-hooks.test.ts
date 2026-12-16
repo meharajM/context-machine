@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { handleHook, isResumePrompt } from '../context-memory/hooks.js';
+import { enrollWorkspace, inspectWorkspace } from '../context-memory/workspace.js';
+import { ContextMemoryStore } from '../context-memory/store.js';
+import { ContextMemoryService } from '../context-memory/service.js';
+
+describe('ContextMemory resume hooks', () => {
+  it('recognizes explicit resume requests with follow-up instructions', () => {
+    for (const prompt of ['Continue where I left off. Summarize unverified changes.',
+      'Continue the previous task.', 'Resume the previous work.', 'Pick up where we left off.']) {
+      expect(isResumePrompt(prompt)).toBe(true);
+    }
+    for (const prompt of ['Continue writing a poem', 'Resume formatting the file', 'Explain how to continue']) {
+      expect(isResumePrompt(prompt)).toBe(false);
+    }
+  });
+  it('requests delegated work only for an enrolled parent with a safe session ID', () => {
+    const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'context-memory-start-')));
+    const repo = join(tmp, 'repo');
+    const home = join(tmp, 'private');
+    try {
+      execFileSync('git', ['init', '-q', repo]);
+      enrollWorkspace(repo, home);
+      const payload = { hook_event_name: 'SessionStart', session_id: 'parent-1', cwd: repo };
+      for (const client of ['codex', 'claude', 'copilot']) {
+        const output = handleHook(client, 'SessionStart', payload, home);
+        expect(output).toContain('context-machine-memory subagent');
+        expect(output).toContain('Parent client: ' + client);
+        expect(output).toContain('Parent session: parent-1');
+        expect(handleHook(client, 'SessionStart', { ...payload, session_id: 'bad; command' }, home)).toBe('');
+        expect(handleHook(client, 'SessionStart', { ...payload, agent_id: 'child' }, home)).toBe('');
+      }
+    } finally { rmSync(tmp, { recursive: true, force: true }); }
+  });
+  it('injects only on explicit requests in an enrolled worktree and flags drift', () => {
+    const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'context-memory-hook-')));
+    const repo = join(tmp, 'repo');
+    const other = join(tmp, 'other');
+    const home = join(tmp, 'private');
+    try {
+      for (const dir of [repo, other]) execFileSync('git', ['init', '-q', dir]);
+      writeFileSync(join(repo, 'file.ts'), 'old');
+      const ws = enrollWorkspace(repo, home);
+      const scope = { repoId: ws.repoId, worktreeId: ws.worktreeId, branch: ws.branch };
+      const store = new ContextMemoryStore(home);
+      try {
+        new ContextMemoryService(store).start(scope, { goal: 'Finish retry handling', paths: ['file.ts'] },
+          { client: 'claude', sessionId: 'old' }, inspectWorkspace(repo, ['file.ts']).fingerprint);
+      } finally { store.close(); }
+      writeFileSync(join(repo, 'file.ts'), 'changed');
+      const payload = { hook_event_name: 'UserPromptSubmit', session_id: 'new', cwd: repo, prompt: 'continue' };
+      for (const client of ['codex', 'claude']) {
+        const output = handleHook(client, 'UserPromptSubmit', payload, home);
+        expect(JSON.parse(output).hookSpecificOutput.additionalContext).toContain('file.ts');
+        expect(JSON.parse(output).hookSpecificOutput.additionalContext).toContain('Finish retry handling');
+        expect(handleHook(client, 'UserPromptSubmit', { ...payload, prompt: 'continue writing a poem' }, home)).toBe('');
+        expect(handleHook(client, 'UserPromptSubmit', { ...payload, agent_id: 'child' }, home)).toBe('');
+        expect(handleHook(client, 'Stop', payload, home)).toBe('');
+      }
+      expect(() => handleHook('codex', 'UserPromptSubmit', { ...payload, cwd: other }, home)).toThrow();
+    } finally { rmSync(tmp, { recursive: true, force: true }); }
+  });
+  it('records only bounded paths for bound sessions and clears them on checkpoint', () => {
+    const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'context-memory-recovery-')));
+    const repo = join(tmp, 'repo');
+    const home = join(tmp, 'private');
+    try {
+      execFileSync('git', ['init', '-q', repo]);
+      const ws = enrollWorkspace(repo, home);
+      const scope = { repoId: ws.repoId, worktreeId: ws.worktreeId, branch: ws.branch };
+      const source = { client: 'claude', sessionId: 'bound' };
+      const store = new ContextMemoryStore(home);
+      try {
+        const service = new ContextMemoryService(store);
+        const task = service.start(scope, { goal: 'Fix retry' }, source, {});
+        const payload = { hook_event_name: 'PostToolUse', session_id: 'bound', cwd: repo,
+          tool_name: 'Edit', tool_input: { file_path: join(repo, 'retry.ts') }, tool_response: 'private output' };
+        expect(handleHook('claude', 'PostToolUse', payload, home)).toBe('');
+        handleHook('claude', 'PostToolUse', { ...payload, session_id: 'unbound', tool_input: { file_path: 'other.ts' } }, home);
+        handleHook('claude', 'PostToolUse', { ...payload, tool_input: { file_path: '../outside.ts' } }, home);
+        handleHook('claude', 'PostToolUse', { ...payload, tool_input: { file_path: '.env' } }, home);
+        expect(store.getRecovery(scope, task.id)).toEqual(['retry.ts']);
+        const output = handleHook('claude', 'UserPromptSubmit', {
+          hook_event_name: 'UserPromptSubmit', session_id: 'bound', cwd: repo, prompt: 'continue'
+        }, home);
+        expect(output).toContain('Unverified change: retry.ts');
+        expect(output).not.toContain('private output');
+        service.checkpoint(scope, task.id, task.revision, 'event1', { done: ['Updated retry'] }, source, {});
+        expect(store.getRecovery(scope, task.id)).toEqual([]);
+      } finally { store.close(); }
+    } finally { rmSync(tmp, { recursive: true, force: true }); }
+  });
+
+});

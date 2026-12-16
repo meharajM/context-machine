@@ -1,0 +1,86 @@
+# Context Machine Memory
+
+Context Machine Memory stores private task checkpoints on this machine and lets Codex, Claude Code, GitHub Copilot and OpenCode resume work in an enrolled Git worktree. It uses Node 24 with built-in SQLite. Existing ContextEngine MCP and team skills remain available separately.
+
+## Try a manual handoff
+
+Build with `npm run build`. Use the compiled CLI from the repository, or install the package locally to get the `context-machine-memory` binary. In a disposable Git worktree:
+
+```sh
+context-machine-memory enroll
+printf '%s' '{"goal":"Fix retry handling","constraints":["Keep existing dependencies"]}' | context-machine-memory start
+context-machine-memory resume
+```
+
+Use the returned task ID and revision to save progress. Supply a unique event ID for each change and reuse it when retrying the same write.
+
+```sh
+printf '%s' '{"id":"TASK_ID","revision":1,"eventId":"retry-1","delta":{"done":["Queue implemented"],"next":"Run retry tests"}}' | context-machine-memory checkpoint
+context-machine-memory resume TASK_ID
+context-machine-memory finish TASK_ID
+```
+
+For multiple open tasks, resume with the selected ID. Use `context-machine-memory list` to inspect the current worktree. Deletion requires `context-machine-memory forget TASK_ID --confirm`. Set `CONTEXT_MEMORY_HOME` to a private directory for isolated testing.
+
+## Agent setup
+
+From the enrolled project, run `context-machine-memory setup --client codex --dry-run` or substitute `claude`, `copilot` or `opencode`. Review the paths, then repeat without `--dry-run` to install project hooks and the skill. Run `context-machine-memory doctor --client codex` to inspect wiring. Use `context-machine-memory uninstall --client codex` to remove owned wiring. Uninstall leaves stored tasks intact.
+
+For Copilot CLI, trust the project folder before expecting repository hooks to run. Review the installed files and host trust prompts. The OpenCode project default is set in `opencode.json` to `opencode/deepseek-v4.1-flash-free`. An existing session's selected model can override that default.
+
+This checkout is enrolled and wired for all four clients. Its generated hook and agent files contain absolute paths to the local Node executable and compiled CLI. Rebuild after source changes. On another machine, remove the generated wiring with the old installation state and run setup again using that machine's paths. Without a globally installed binary, run `node build/context-memory/cli.js` from this checkout in place of `context-machine-memory`.
+
+The prompt hook recognizes explicit resume phrases. For Copilot, a new session can receive the brief at session start. In an active chat, the next successful tool result carries the brief after an explicit resume request. If no tool runs, use the CLI to resume. Unrelated prompts receive no brief. Hooks require a host version that supports the configured events and may require project trust or approval. For Copilot, the first recognized successful file edit creates a minimal recovery task when the session has no binding. The helper can enrich it with goals, decisions and checks through the skill or CLI. Other clients still rely on a saved task for recovery. An unexpected exit can recover only previously saved information and observed file metadata. Hosted agents may transmit retrieved context to their model provider.
+
+Stored text is untrusted. Review current files and verification results before continuing. Redaction is pattern-based and cannot guarantee removal of every secret. Keep private data outside synchronized folders. The host can delegate context-memory operations to the installed helper. Hooks request delegation at session start, and the main agent must send milestone updates. A native subagent cannot independently listen to the parent conversation or guarantee a persistent background session. No transcript scanning is used.
+
+## Codex sandbox and trust
+
+Project hooks require a trusted project. Review the installed hook commands before approving them in Codex. The agent also needs write access to the private SQLite directory for checkpoints and session bindings. For a scoped CLI session, use
+
+```sh
+codex --add-dir "$HOME/.context-machine-memory"
+```
+
+If using `CONTEXT_MEMORY_HOME`, pass its absolute path instead and make sure the hook and agent process receive the same value. Grant only the context-memory directory. Desktop sandbox behavior must be checked separately. The live Codex CLI probe used a disposable trusted project, a private client home and an explicitly writable context-memory directory.
+
+## Live verification — 16 December 2026
+
+Tests used disposable Git worktrees and separate context-memory storage.
+
+| Client | Observed result |
+|---|---|
+| Codex CLI 0.177.1 | Native delegated checkpoint, patch recovery and fresh-session resume passed. Hook-only delegation was unreliable. Project hooks require trust; the isolated probe used the host's trust bypass. |
+| OpenCode 2.4.3 | The free model `opencode/deepseek-v4.1-flash-free` used native skill and tool calls. The plugin launched a background helper and queued checkpoints. |
+| Codex ↔ OpenCode | A real Codex task resumed in OpenCode, passed a test and saved revision 4. A fresh Codex session resumed the updated task and verified the test. |
+| Copilot CLI 1.0.127 | Native hooks, skill discovery and background helper launch worked. Automatic checkpoint execution remained unverified under noninteractive permissions. |
+| VS Code Copilot | Native hooks and skill reading worked. A fresh UI chat resumed a manually seeded context-memory task after terminal approval. The main agent ran the command and used the default CLI identity, so automatic background checkpointing and parent binding remain unverified. |
+| Claude Code | An earlier modern-version probe verified hook output. Real model calls with 0.2.115 and 2.0.76 returned `Credit balance is too low` before tools ran. Live handoff remains blocked. |
+
+Copilot hook recovery and session binding have been verified with installed command hooks and simulated native payloads. A new live Copilot model turn has not been verified with these changes. The OpenCode plugin can start its helper directly when permitted. Other clients rely on the model to follow the startup directive. Hosted model behavior and host permissions can prevent a save. Review the saved task with `context-machine-memory list` and `resume` before relying on it.
+
+The full automated suite and package smoke tests passed. The planned 20-switch personal trial and host token-cost comparison remain pending.
+
+Synthetic subprocess measurements of 20 calls per case showed about 64 ms median for unrelated prompts and 108 ms for resume. These are local process timings. Actual host token usage remains unmeasured.
+
+### Harness² evaluation
+
+The isolated brief optimization task passed its corrected local check (1/1). Candidate behavioral checks passed. The candidate was declined because its synthetic size reduction came with omitted successful checks and added complexity. The current renderer retains the required evidence. This score covers one synthetic task and does not measure host token savings.
+
+## Move an existing local store
+
+Stop clients using the old store before migrating. From this checkout, run
+
+```sh
+node build/context-memory/cli.js migrate
+```
+
+This copies the previous default store at `~/.context-passport` into
+`~/.context-machine-memory` and preserves the original. For a custom location,
+use `--legacy-home PATH` and set `CONTEXT_MEMORY_HOME` for the destination.
+The command refuses to overwrite a populated destination. Changes made by old
+clients after the copy will remain in the old store.
+
+Run `npm run build` before installing the renamed hooks with
+`node build/context-memory/cli.js setup --client copilot` or the client of your
+choice. Review the generated hooks and trust them in the host.

@@ -17,13 +17,15 @@
     "README.md",
     "server.json",
     "skills",
+    "integrations",
     "plugins",
-    ".agents",
+    ".agents/plugins",
     ".contextengine.example.json",
     ".env.example"
   ],
   "bin": {
-    "contextengine-mcp": "build/index.js"
+    "contextengine-mcp": "build/index.js",
+    "context-machine-memory": "build/context-memory/cli.js"
   },
   "scripts": {
     "build": "tsc",
@@ -68,6 +70,7 @@
     "agent-skills",
     "ai-agent-skills",
     "skills",
+    "integrations",
     "skills-sh",
     "knowledge-base",
     "agent-knowledge-base",
