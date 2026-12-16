@@ -32,6 +32,12 @@ describe('context-memory workspace', () => {
     expect(() => enrollWorkspace(repo, path.join(repo, 'private'))).toThrow();
   });
 
+  it('explains how to continue when setup starts outside a Git worktree', () => {
+    const outside = path.join(temp, 'outside');
+    fs.mkdirSync(outside);
+    expect(() => inspectWorkspace(outside)).toThrow('Run setup from inside the Git project you want to configure');
+  });
+
   it('shares enrollment across worktrees and equivalent remote URLs', () => {
     const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { stdio: 'ignore' });
     git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '--allow-empty', '-qm', 'initial');

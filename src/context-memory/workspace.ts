@@ -88,7 +88,11 @@ export function fingerprintFile(root: string, file: string): string | null {
 export function inspectWorkspace(cwd: string, paths: string[] = []): Workspace {
   const real = fs.realpathSync(cwd);
   const top = optionalGit(real, ['rev-parse', '--show-toplevel']);
-  if (!top) throw new Error('Context Machine Memory requires a Git worktree');
+  if (!top) {
+    try { git(real, ['--version']); }
+    catch { throw new Error('Git could not be run. Install Git and ensure it is available on PATH.'); }
+    throw new Error('No Git worktree found from the current directory. Run setup from inside the Git project you want to configure. If this folder is a new project, run `git init` first.');
+  }
   const root = fs.realpathSync(top);
   const common = git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
   const identity = repositoryIdentity(root, common);

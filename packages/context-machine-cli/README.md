@@ -2,13 +2,13 @@
 
 Save a coding checkpoint in Codex and continue in OpenCode across Git worktrees. Requires Git, npm and Node.js 24+ on macOS or Linux.
 
-Run from your Git project.
+Run from inside the Git project where you want memory. Setup finds the repository root when started from a subfolder. For a new project, run `git init` first; do not run setup from the installed npm package directory.
 
 ```sh
 npx --yes @mhrj/context-machine setup
 ```
 
-The wizard detects Codex, Claude Code, OpenCode and Copilot, including VS Code Copilot. Press Enter to set up the detected agents or select numbers. For each selected agent, setup installs personal checkpoint hooks, the ContextEngine MCP server configuration, and the team memory skills. Review the installed hooks and approve project trust in each agent.
+The wizard detects Codex, Claude Code, OpenCode and Copilot, including VS Code Copilot. Press Enter to set up the detected agents or select numbers. For each selected agent, setup installs personal checkpoint hooks, the ContextEngine MCP server configuration, and the team memory skills. Review the installed hooks and approve project trust in each agent. If setup says no Git worktree was found, change into the Git project you want to configure and run the command again.
 
 ```sh
 npx --yes @mhrj/context-machine doctor --client codex
