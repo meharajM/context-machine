@@ -97,7 +97,7 @@ test('a successful root edit creates recovery without a model checkpoint', () =>
     handleHook('copilot', 'postToolUse', edit, f.home);
     handleHook('copilot', 'postToolUse', edit, f.home);
     const task = f.store.getBinding(f.scope, { client: 'copilot', sessionId: 'new-root' });
-    expect(task?.snapshot.goal).toContain('src.ts');
+    expect(task?.snapshot.goal).toBe('Goal not captured yet');
     expect(f.store.listTasks(f.scope)).toHaveLength(1);
     expect(f.store.getRecovery(f.scope, task!.id)).toEqual(['src.ts']);
     const brief = JSON.parse(handleHook('copilot', 'sessionStart', {

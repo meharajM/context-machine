@@ -36,10 +36,10 @@ export function validateDelta(input: unknown): Delta {
 export class ContextMemoryService {
   constructor(private readonly store: ContextMemoryStore) {}
 
-  start(scope: Scope, snapshot: unknown, source: Source, fingerprint: unknown): Task {
+  start(scope: Scope, snapshot: unknown, source: Source, fingerprint: unknown, options: { newTask?: boolean } = {}): Task {
     const clean = validateDelta(snapshot);
     if (!clean.goal) throw new Error('Goal required');
-    return this.store.createTask(scope, clean as Snapshot, source, fingerprint);
+    return this.store.createTask(scope, clean as Snapshot, source, fingerprint, options.newTask);
   }
 
   checkpoint(scope: Scope, id: string, revision: number, eventId: string, delta: unknown, source: Source, fingerprint: unknown, proposals: unknown = [], acknowledged: unknown = []): Task {
@@ -53,19 +53,12 @@ export class ContextMemoryService {
   }
 
   resume(scope: Scope, source: Source, id?: string): { task?: Task; choices?: { id: string; title: string; branch: string; worktree: string }[]; count?: number } {
-    let task = id ? this.store.getTask(scope, id) : this.store.getBinding(scope, source);
-    if (id && (!task || task.state === 'finished')) throw new Error('Task unavailable');
-    if (task?.state === 'finished') task = undefined;
-    if (!task) {
-      const candidates = this.store.listTasks(scope).filter(t => t.state !== 'finished');
-      if (candidates.length > 1) return { choices: candidates.slice(0, 3).map(t => {
-        const saved = t.lastScope ?? t.scope;
-        return { id: t.id, title: redactText(t.snapshot.goal).slice(0, 80), branch: redactText(saved.branch),
-          worktree: redactText(saved.worktreeName || saved.worktreeId.slice(0, 12)) };
-      }), count: candidates.length };
-      task = candidates[0];
-    }
-    if (task) this.store.bind(scope, task.id, source);
+    const { task, choices } = this.store.resume(scope, source, id);
+    if (choices) return { choices: choices.slice(0, 3).map(t => {
+      const saved = t.lastScope ?? t.scope;
+      return { id: t.id, title: redactText(t.snapshot.goal).slice(0, 80), branch: redactText(saved.branch),
+        worktree: redactText(saved.worktreeName || saved.worktreeId.slice(0, 12)) };
+    }), count: choices.length };
     return { task };
   }
 

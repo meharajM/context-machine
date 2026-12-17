@@ -53,3 +53,176 @@ describe('ContextMemoryStore', () => {
     expect(() => new ContextMemoryStore(join(root, 'link'))).toThrow();
   });
 });
+
+it('captures unbound edits as evidence with stable native event IDs', () => {
+  root = mkdtempSync(join(tmpdir(), 'context-memory-store-'));
+  store = new ContextMemoryStore(root);
+  store.recordRecovery(scope, source, ['a.ts', '.env'], 'native/raw-one');
+  const task = store.getBinding(scope, source)!;
+  expect(task.provisional).toBe(true);
+  expect(task.snapshot).toEqual({ goal: 'Goal not captured yet', next: 'Inspect the changed files and ask the user what goal to save.' });
+  store.recordRecovery(scope, source, ['a.ts'], 'native/raw-one');
+  store.recordRecovery(scope, source, ['a.ts'], 'native/raw-two');
+  const observations = store.observations(scope, task.id);
+  expect(observations).toHaveLength(2);
+  expect(observations.map(o => o.payload.path)).toEqual(['a.ts', 'a.ts']);
+  expect(new Set(observations.map(o => o.id)).size).toBe(2);
+  expect(JSON.stringify(observations)).not.toContain('native/raw');
+});
+
+it('rejects a stale check after another connection rebinds away and back', () => {
+  root = mkdtempSync(join(tmpdir(), 'context-memory-store-'));
+  store = new ContextMemoryStore(root);
+  const first = store.createTask(scope, { goal: 'First' }, source, null);
+  const before = store.getBindingHandle(scope, source)!;
+  const writer = new ContextMemoryStore(root);
+  try {
+    const second = writer.createTask(scope, { goal: 'Second' }, source, null);
+    writer.bind(scope, first.id, source);
+    expect(store.recordCheck(scope, source, 'npm test', 'passed', {}, null, before.generation)).toBe(false);
+    expect(store.observations(scope, second.id)).toHaveLength(0);
+    expect(store.observations(scope, first.id)).toHaveLength(0);
+    const current = store.getBindingHandle(scope, source)!;
+    expect(current.generation).not.toBe(before.generation);
+    expect(store.recordCheck(scope, source, 'npm test', 'failed', {}, null, current.generation)).toBe(true);
+    expect(store.observations(scope, first.id)).toHaveLength(1);
+    writer.finish(scope, first.id);
+    expect(store.recordCheck(scope, source, 'npm test', 'passed', {}, null, current.generation)).toBe(false);
+    expect(store.observations(scope, first.id)).toHaveLength(1);
+  } finally { writer.close(); }
+});
+
+it('preserves v4 tasks, decisions, bindings and observations when assigning generations', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  root = mkdtempSync(join(tmpdir(), 'context-memory-store-'));
+  store = new ContextMemoryStore(root);
+  const task = store.createTask(scope, { goal: 'Repair types' }, source, null);
+  store.bind(scope, task.id, other);
+  store.recordRecovery(scope, source, ['a.ts']);
+  const saved = store.checkpoint(scope, task.id, 1, 'decision', {}, source, null,
+    [{ topic: 'Types', choice: 'Use inference' }]);
+  const observations = store.observations(scope, task.id);
+  store.close();
+  store = undefined;
+  const db = new DatabaseSync(join(root, 'memory.sqlite'));
+  db.exec('DROP INDEX events_event; ALTER TABLE bindings DROP COLUMN generation; PRAGMA user_version=4');
+  db.close();
+  store = new ContextMemoryStore(root);
+  expect(store.getTask(scope, task.id)).toEqual(saved);
+  expect(store.projectRules(scope)).toEqual(saved.decisionHistory);
+  expect(store.observations(scope, task.id)).toEqual(observations);
+  const handles = [source, other].map(s => store!.getBindingHandle(scope, s)!);
+  for (const handle of handles) {
+    expect(handle.task.id).toBe(task.id);
+    expect(handle.generation).toMatch(/^[0-9a-f-]{36}$/);
+  }
+  expect(handles[0].generation).not.toBe(handles[1].generation);
+});
+
+it('serializes independent recovery writers into one provisional task', async () => {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  root = mkdtempSync(join(tmpdir(), 'context-memory-store-'));
+  store = new ContextMemoryStore(root);
+  const writer = `
+    import { ContextMemoryStore } from './src/context-memory/store.ts';
+    const [home, event] = process.argv.slice(1);
+    const store = new ContextMemoryStore(home);
+    const scope = { repoId: 'repo', worktreeId: 'tree', branch: 'main' };
+    const source = { client: 'codex', sessionId: 'one' };
+    store.recordRecovery(scope, source, ['a.ts'], 'shared');
+    store.recordRecovery(scope, source, ['a.ts'], event);
+    store.close();
+  `;
+  await Promise.all(['first', 'second'].map(event =>
+    promisify(execFile)(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', writer, root, event])));
+  const tasks = store.listTasks(scope);
+  expect(tasks).toHaveLength(1);
+  expect(store.getBinding(scope, source)?.id).toBe(tasks[0].id);
+  expect(store.observations(scope, tasks[0].id)).toHaveLength(3);
+});
+
+it('rolls back recovery and checkpoint failures without losing pending evidence', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  root = mkdtempSync(join(tmpdir(), 'context-memory-store-'));
+  store = new ContextMemoryStore(root);
+  const db = new DatabaseSync(join(root, 'memory.sqlite'));
+  try {
+    db.exec("CREATE TRIGGER fail_insert BEFORE INSERT ON observations BEGIN SELECT RAISE(ABORT,'interrupted'); END");
+    expect(() => store!.recordRecovery(scope, source, ['a.ts'])).toThrow('interrupted');
+    expect(store.listTasks(scope)).toHaveLength(0);
+    expect(store.getBinding(scope, source)).toBeUndefined();
+    db.exec('DROP TRIGGER fail_insert');
+    store.recordRecovery(scope, source, ['a.ts']);
+    const task = store.getBinding(scope, source)!;
+    const observations = store.observations(scope, task.id);
+    const ids = observations.map(o => o.id);
+    store.checkpoint(scope, task.id, 1, 'unrelated', { blocker: 'Review' }, source, null);
+    expect(() => store!.checkpoint(scope, task.id, 1, 'stale', {}, source, null, [], ids)).toThrow('Revision conflict');
+    expect(() => store!.checkpoint(scope, task.id, 2, 'interrupted', {}, source, null, [], [...ids, 'missing'])).toThrow('Observation unavailable');
+    expect(store.observations(scope, task.id)).toEqual(observations);
+    expect(store.getTask(scope, task.id)?.revision).toBe(2);
+    store.finish(scope, task.id);
+    expect(store.observations(scope, task.id)).toEqual(observations);
+    store.recordRecovery(scope, source, ['b.ts']);
+    const next = store.getBinding(scope, source)!;
+    expect(next.id).not.toBe(task.id);
+    expect(store.observations(scope, next.id)).toHaveLength(1);
+    store.forget(scope, task.id);
+    expect(db.prepare('SELECT count(*) AS n FROM observations WHERE task=?').get(task.id)?.n).toBe(0);
+    expect(store.getBinding(scope, source)?.id).toBe(next.id);
+  } finally { db.close(); }
+});
+
+it('keeps acknowledged native edit and check deliveries idempotent until forget', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  root = mkdtempSync(join(tmpdir(), 'context-memory-store-'));
+  store = new ContextMemoryStore(root);
+  const native = 'native/private/id';
+  store.recordRecovery(scope, source, ['a.ts'], native);
+  const { task, generation } = store.getBindingHandle(scope, source)!;
+  expect(store.recordCheck(scope, source, 'npm test', 'passed', {}, null, generation, native)).toBe(true);
+  expect(store.recordCheck(scope, source, 'npm test', 'passed', {}, null, generation, native)).toBe(false);
+  const ids = store.observations(scope, task.id).map(o => o.id);
+  expect(ids).toHaveLength(2);
+  store.checkpoint(scope, task.id, 1, 'ack', {}, source, null, [], ids);
+  store.recordRecovery(scope, source, ['a.ts'], native);
+  expect(store.recordCheck(scope, source, 'npm test', 'passed', {}, null, generation, native)).toBe(false);
+  expect(store.observations(scope, task.id)).toHaveLength(0);
+  store.forget(scope, task.id);
+  const db = new DatabaseSync(join(root, 'memory.sqlite'));
+  try { expect(db.prepare('SELECT count(*) AS n FROM events WHERE task=?').get(task.id)?.n).toBe(0); }
+  finally { db.close(); }
+  store.recordRecovery(scope, source, ['a.ts'], native);
+  const next = store.getBindingHandle(scope, source)!;
+  expect(next.task.id).not.toBe(task.id);
+  expect(store.observations(scope, next.task.id)).toHaveLength(1);
+});
+
+it('keeps recovery receipts stable when a checkout adopts its remote identity', () => {
+  root = mkdtempSync(join(tmpdir(), 'context-memory-store-'));
+  store = new ContextMemoryStore(root);
+  store.recordRecovery(scope, source, ['a.ts'], 'edit-1');
+  const task = store.getBinding(scope, source)!;
+  const ids = store.observations(scope, task.id).map(o => o.id);
+  const remote = { ...scope, repoId: 'remote' };
+  store.adoptRepo(scope.repoId, remote.repoId, 'project');
+  store.recordRecovery(remote, source, ['a.ts'], 'edit-1');
+  expect(store.observations(remote, task.id)).toHaveLength(1);
+  store.checkpoint(remote, task.id, 1, 'ack', {}, source, null, [], ids);
+  store.recordRecovery(remote, source, ['a.ts'], 'edit-1');
+  expect(store.observations(remote, task.id)).toHaveLength(0);
+});
+
+it('keeps the recovery action until a real goal is supplied', () => {
+  root = mkdtempSync(join(tmpdir(), 'context-memory-store-'));
+  store = new ContextMemoryStore(root);
+  store.recordRecovery(scope, source, ['a.ts']);
+  const task = store.getBinding(scope, source)!;
+  for (const next of [null, 'Publish']) {
+    const saved = store.checkpoint(scope, task.id, store.getTask(scope, task.id)!.revision,
+      next === null ? 'clear' : 'replace', { next }, source, null);
+    expect(saved.provisional).toBe(true);
+    expect(saved.snapshot.next).toBe('Inspect the changed files and ask the user what goal to save.');
+  }
+});

@@ -119,7 +119,7 @@ it('migrates v2 recovery atomically and rolls back malformed recovery', async ()
   store.close();
   const file = join(root, 'memory.sqlite');
   const db = new DatabaseSync(file);
-  db.exec('DROP TABLE project_rules; DROP INDEX tasks_project; ALTER TABLE tasks DROP COLUMN project; DROP TABLE observations; PRAGMA user_version=2;');
+  db.exec('DROP INDEX events_event; ALTER TABLE bindings DROP COLUMN generation; DROP TABLE project_rules; DROP INDEX tasks_project; ALTER TABLE tasks DROP COLUMN project; DROP TABLE observations; PRAGMA user_version=2;');
   db.prepare('INSERT INTO recovery(task,client,session,paths) VALUES(?,?,?,?)')
     .run(task.id, source.client, source.sessionId, 'invalid json');
   db.close();
@@ -149,8 +149,9 @@ it('keeps distinct check targets and marks results historical after an edit', as
   git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'initial');
   const observed = inspectWorkspace(repo, ['retry.ts']);
   const saved = service.checkpoint(scope, task.id, 1, 'paths', { paths: ['retry.ts'] }, source, observed.fingerprint);
-  store.recordCheck(scope, source, 'node --test retry.test.ts', 'failed', observed.fingerprint, observed.head);
-  store.recordCheck(scope, source, 'node --test logging.test.ts', 'passed', observed.fingerprint, observed.head);
+  const generation = store.getBindingHandle(scope, source)!.generation;
+  store.recordCheck(scope, source, 'node --test retry.test.ts', 'failed', observed.fingerprint, observed.head, generation);
+  store.recordCheck(scope, source, 'node --test logging.test.ts', 'passed', observed.fingerprint, observed.head, generation);
   expect(renderCurrentBrief(saved, store, repo)).toContain('tracked files unchanged');
   writeFileSync(join(repo, 'retry.ts'), 'second');
   const brief = renderCurrentBrief(saved, store, repo);

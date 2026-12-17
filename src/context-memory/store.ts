@@ -23,6 +23,7 @@ export type Delta = Partial<Snapshot>;
 export type Task = {
   id: string;
   scope: Scope;
+  provisional?: true;
   lastScope?: Scope;
   revision: number;
   state: 'open' | 'blocked' | 'finished';
@@ -37,6 +38,18 @@ export type Task = {
 const encode = (value: unknown) => JSON.stringify(value ?? null);
 const hash = (value: unknown) => createHash('sha256').update(encode(value)).digest('hex');
 const scopeKey = (scope: Scope) => encode([scope.repoId, scope.worktreeId, scope.branch]);
+
+const receiptPrefix = 'observation:';
+const unknownGoal = 'Goal not captured yet';
+const provisionalNext = 'Inspect the changed files and ask the user what goal to save.';
+
+function observationId(scope: Scope, source: Source, kind: string, target: string, nativeId?: string): string {
+  if (!nativeId) return randomUUID();
+  const digest = hash([scope.worktreeId, scope.branch, source.client, source.sessionId, kind, target, nativeId]);
+  // UUIDv8 keeps these hashed host identifiers compatible with UUID-only evidence handles.
+  return digest.slice(0, 8) + '-' + digest.slice(8, 12) + '-8' + digest.slice(13, 16) +
+    '-8' + digest.slice(17, 20) + '-' + digest.slice(20, 32);
+}
 
 type Row = { body: string };
 
@@ -67,7 +80,7 @@ export class ContextMemoryStore {
       this.db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=2000; PRAGMA journal_mode=WAL;');
       this.transaction(() => {
         const version = this.db.prepare('PRAGMA user_version').get() as { user_version: number };
-        if (version.user_version > 4) throw new Error('Unsupported Context Machine Memory database version');
+        if (version.user_version > 5) throw new Error('Unsupported Context Machine Memory database version');
         if (version.user_version === 0) this.db.exec(`
           CREATE TABLE tasks (id TEXT PRIMARY KEY, scope TEXT NOT NULL, body TEXT NOT NULL);
           CREATE INDEX tasks_scope ON tasks(scope);
@@ -122,6 +135,13 @@ export class ContextMemoryStore {
           }
           this.db.exec('PRAGMA user_version=4;');
         }
+        if (version.user_version < 5) {
+          this.db.exec("ALTER TABLE bindings ADD COLUMN generation TEXT NOT NULL DEFAULT ''");
+          const bindings = this.db.prepare('SELECT rowid FROM bindings').all() as { rowid: number }[];
+          const update = this.db.prepare('UPDATE bindings SET generation=? WHERE rowid=?');
+          for (const binding of bindings) update.run(randomUUID(), binding.rowid);
+          this.db.exec('CREATE INDEX events_event ON events(event); PRAGMA user_version=5');
+        }
       });
     } catch (error) {
       db?.close();
@@ -172,8 +192,8 @@ export class ContextMemoryStore {
         const parts = JSON.parse(binding.scope) as string[];
         if (parts[0] !== previous) continue;
         const next = encode([current, ...parts.slice(1)]);
-        this.db.prepare('INSERT OR IGNORE INTO bindings(scope,client,session,task) VALUES(?,?,?,?)')
-          .run(next, binding.client, binding.session, binding.task);
+        this.db.prepare('INSERT OR IGNORE INTO bindings(scope,client,session,task,generation) VALUES(?,?,?,?,?)')
+          .run(next, binding.client, binding.session, binding.task, randomUUID());
         this.db.prepare('DELETE FROM bindings WHERE scope=? AND client=? AND session=?')
           .run(binding.scope, binding.client, binding.session);
       }
@@ -209,9 +229,13 @@ export class ContextMemoryStore {
   }
 
   getBinding(scope: Scope, source: Source): Task | undefined {
-    const row = this.db.prepare(`SELECT tasks.body FROM bindings JOIN tasks ON tasks.id=bindings.task
-      WHERE bindings.scope=? AND bindings.client=? AND bindings.session=?`).get(scopeKey(scope), source.client, source.sessionId) as Row | undefined;
-    return row && this.hydrate(row, scope);
+    return this.getBindingHandle(scope, source)?.task;
+  }
+
+  getBindingHandle(scope: Scope, source: Source): { task: Task; generation: string } | undefined {
+    const row = this.db.prepare(`SELECT tasks.body, bindings.generation FROM bindings JOIN tasks ON tasks.id=bindings.task
+      WHERE bindings.scope=? AND bindings.client=? AND bindings.session=?`).get(scopeKey(scope), source.client, source.sessionId) as (Row & { generation: string }) | undefined;
+    return row && { task: this.hydrate(row, scope), generation: row.generation };
   }
 
   observations(scope: Scope, id: string): { id: string; seq: number; kind: string; payload: Record<string, string> }[] {
@@ -235,33 +259,45 @@ export class ContextMemoryStore {
     return false;
   }
 
-  recordRecovery(scope: Scope, source: Source, paths: string[], createForEdit = false): void {
-    const safe = paths.filter(safeRelativePath).slice(0, 12);
+  private seenObservation(id: string): boolean {
+    return !!this.db.prepare(`SELECT 1 FROM observations WHERE id=?
+      UNION ALL SELECT 1 FROM events WHERE event=? LIMIT 1`).get(id, receiptPrefix + id);
+  }
+
+  recordRecovery(scope: Scope, source: Source, paths: string[], eventOrCreate: string | boolean = true): void {
+    const safe = [...new Set(paths.filter(safeRelativePath))].slice(0, 12);
     if (!safe.length) return;
     this.transaction(() => {
+      const eventId = typeof eventOrCreate === 'string' ? eventOrCreate : undefined;
+      const edits = safe.map(path => ({ path, id: observationId(scope, source, 'file_changed', path, eventId) }))
+        .filter(edit => !eventId || !this.seenObservation(edit.id));
+      if (!edits.length) return;
       let task = this.getBinding(scope, source);
-      if (createForEdit && (!task || task.state === 'finished')) {
-        task = this.insertTask(scope, { goal: 'Continue changes in ' + safe[0],
-          next: 'Review the recorded changes and run relevant checks.', paths: safe }, source, null);
+      if (!task || task.state === 'finished') {
+        if (eventOrCreate === false) return;
+        task = this.insertTask(scope, { goal: unknownGoal, next: provisionalNext }, source, null, true);
       }
-      if (!task || task.state === 'finished') return;
+      if (!this.reserveObservations(task.id, source, edits.length)) return;
       const insert = this.db.prepare('INSERT INTO observations(id,task,client,session,kind,payload) VALUES(?,?,?,?,?,?)');
-      const unique = [...new Set(safe)];
-      if (!this.reserveObservations(task.id, source, unique.length)) return;
-      for (const path of unique) insert.run(randomUUID(), task.id, source.client, source.sessionId, 'file_changed', encode({ path }));
+      for (const { path, id } of edits) insert.run(id, task.id, source.client, source.sessionId, 'file_changed',
+        encode({ path, repoId: scope.repoId, worktreeId: scope.worktreeId, branch: scope.branch }));
     });
   }
 
-  recordCheck(scope: Scope, source: Source, name: string, result: 'passed' | 'failed', fingerprint: Record<string, string | null>, head: string | null): void {
+  recordCheck(scope: Scope, source: Source, name: string, result: 'passed' | 'failed', fingerprint: Record<string, string | null>, head: string | null, generation: string, nativeEventId?: string): boolean {
     if (!/^(?:node --test|npm test|npm run test|pnpm test|pnpm run test|yarn test|bun test)(?: [\w./-]+)*$/.test(name) ||
       name.length > 160 || redactText(name) !== name || (result !== 'passed' && result !== 'failed')) throw new Error('Invalid check');
-    this.transaction(() => {
-      const task = this.getBinding(scope, source);
-      if (!task || task.state === 'finished') return;
-      if (!this.reserveObservations(task.id, source, 1)) return;
+    return this.transaction(() => {
+      const binding = this.getBindingHandle(scope, source);
+      if (!binding || binding.generation !== generation || binding.task.state === 'finished') return false;
+      const { task } = binding;
+      const id = observationId(scope, source, 'check_result', name, nativeEventId);
+      if (nativeEventId && this.seenObservation(id)) return false;
+      if (!this.reserveObservations(task.id, source, 1)) return false;
       this.db.prepare('INSERT INTO observations(id,task,client,session,kind,payload) VALUES(?,?,?,?,?,?)')
-        .run(randomUUID(), task.id, source.client, source.sessionId, 'check_result',
+        .run(id, task.id, source.client, source.sessionId, 'check_result',
           encode({ name, result, fingerprint: encode(fingerprint), head: head ?? "" }));
+      return true;
     });
   }
 
@@ -273,17 +309,49 @@ export class ContextMemoryStore {
     });
   }
 
+  resume(scope: Scope, source: Source, id?: string): { task?: Task; choices?: Task[] } {
+    return this.transaction(() => {
+      const bound = this.getBinding(scope, source);
+      let task = id ? this.getTask(scope, id) : bound;
+      if (id && (!task || task.state === 'finished')) throw new Error('Task unavailable');
+      if (!task || task.state === 'finished') {
+        const choices = this.listTasks(scope).filter(t => t.state !== 'finished');
+        if (choices.length > 1) return { choices };
+        task = choices[0];
+      }
+      if (task && task.id !== bound?.id) this.bindTask(scope, task.id, source);
+      return { task };
+    });
+  }
+
   private bindTask(scope: Scope, id: string, source: Source) {
-    this.db.prepare(`INSERT INTO bindings(scope,client,session,task) VALUES(?,?,?,?)
-      ON CONFLICT(scope,client,session) DO UPDATE SET task=excluded.task`).run(scopeKey(scope), source.client, source.sessionId, id);
+    this.db.prepare(`INSERT INTO bindings(scope,client,session,task,generation) VALUES(?,?,?,?,?)
+      ON CONFLICT(scope,client,session) DO UPDATE SET task=excluded.task,generation=excluded.generation
+      WHERE bindings.task<>excluded.task`).run(scopeKey(scope), source.client, source.sessionId, id, randomUUID());
   }
 
-  createTask(scope: Scope, snapshot: Snapshot, source: Source, fingerprint: unknown): Task {
-    return this.transaction(() => this.insertTask(scope, snapshot, source, fingerprint));
+  createTask(scope: Scope, snapshot: Snapshot, source: Source, fingerprint: unknown, newTask = false): Task {
+    return this.transaction(() => {
+      const task = !newTask && this.getBinding(scope, source);
+      if (!task || !task.provisional || task.state === 'finished')
+        return this.insertTask(scope, snapshot, source, fingerprint);
+      if (snapshot.goal === unknownGoal) throw new Error('Real goal required to promote recovery');
+      delete task.provisional;
+      task.snapshot = { ...task.snapshot, ...snapshot };
+      if (task.snapshot.next === provisionalNext) delete task.snapshot.next;
+      task.state = task.snapshot.blocker ? 'blocked' : 'open';
+      task.source = source;
+      task.lastScope = scope;
+      task.fingerprint = fingerprint ?? null;
+      task.revision++;
+      task.updatedAt = new Date().toISOString();
+      this.saveRevision(task);
+      return task;
+    });
   }
 
-  private insertTask(scope: Scope, snapshot: Snapshot, source: Source, fingerprint: unknown): Task {
-      const task: Task = { id: randomUUID(), scope, revision: 1, state: snapshot.blocker ? 'blocked' : 'open', snapshot, source, fingerprint: fingerprint ?? null, updatedAt: new Date().toISOString() };
+  private insertTask(scope: Scope, snapshot: Snapshot, source: Source, fingerprint: unknown, provisional?: true): Task {
+      const task: Task = { id: randomUUID(), scope, ...(provisional && { provisional }), revision: 1, state: snapshot.blocker ? 'blocked' : 'open', snapshot, source, fingerprint: fingerprint ?? null, updatedAt: new Date().toISOString() };
       this.db.prepare('INSERT INTO tasks(id,scope,project,body) VALUES(?,?,?,?)').run(task.id, scopeKey(scope), scope.repoId, encode(task));
       this.saveRevision(task);
       this.bindTask(scope, task.id, source);
@@ -305,6 +373,7 @@ export class ContextMemoryStore {
   checkpoint(scope: Scope, id: string, expectedRevision: number, eventId: string, delta: Delta, source: Source, fingerprint: unknown, proposals: Proposal[] = [], acknowledged: string[] = []): Task {
     return this.transaction(() => {
       const task = this.requireTask(scope, id);
+      if (eventId.startsWith(receiptPrefix)) throw new Error('Invalid checkpoint handle');
       const digest = hash({ delta, source, ...(proposals.length ? { proposals } : {}), ...(acknowledged.length ? { acknowledged } : {}) });
       const event = this.db.prepare('SELECT digest,revision FROM events WHERE task=? AND event=?').get(id, eventId) as { digest: string; revision: number } | undefined;
       if (event) {
@@ -316,6 +385,12 @@ export class ContextMemoryStore {
       if (task.state === 'finished') throw new Error('Task is finished');
       if (task.revision !== expectedRevision) throw new Error('Revision conflict');
       const snapshot = { ...task.snapshot, ...delta };
+      if (task.provisional && (!delta.goal || delta.goal === unknownGoal)) snapshot.next = provisionalNext;
+      if (task.provisional && delta.goal && delta.goal !== unknownGoal) {
+        if (this.getBinding(scope, source)?.id !== id) throw new Error('Task binding required to promote recovery');
+        delete task.provisional;
+        if (snapshot.next === provisionalNext) delete snapshot.next;
+      }
       const changed = acknowledged.length > 0 || proposals.length > 0 || hash({ snapshot, fingerprint: fingerprint ?? null }) !== hash({ snapshot: task.snapshot, fingerprint: task.fingerprint });
       if (changed) {
         if (proposals.length) {
@@ -345,6 +420,9 @@ export class ContextMemoryStore {
           this.db.prepare('UPDATE tasks SET body=? WHERE id=?').run(encode(task), id);
           this.db.prepare('UPDATE revisions SET body=? WHERE task=? AND revision=?').run(encode(task), id, task.revision);
         }
+        // Only UUIDv8 observations have a stable host event identity to remember.
+        if (observation[14] === '8') this.db.prepare('INSERT INTO events(task,event,digest,revision) VALUES(?,?,?,?)')
+          .run(id, receiptPrefix + observation, '', task.revision);
         this.db.prepare('DELETE FROM observations WHERE task=? AND id=?').run(id, observation);
       }
       this.db.prepare('INSERT INTO events(task,event,digest,revision) VALUES(?,?,?,?)').run(id, eventId, digest, task.revision);
