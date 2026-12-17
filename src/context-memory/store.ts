@@ -40,6 +40,19 @@ const encode = (value: unknown) => JSON.stringify(value ?? null);
 const hash = (value: unknown) => createHash('sha256').update(encode(value)).digest('hex');
 const scopeKey = (scope: Scope) => encode([scope.repoId, scope.worktreeId, scope.branch]);
 
+export function safeCheckPath(path: string): boolean {
+  return safeRelativePath(path) && /^[\w./][\w./-]*$/.test(path) &&
+    !path.split('/').some(part => /^(?:\.ssh|\.aws|\.gnupg|\.npmrc|\.pypirc|\.netrc|\.git-credentials|id_(?:rsa|dsa|ecdsa|ed25519)(?:\..*)?|(?:credentials|secrets?|tokens?)(?:\..*)?)$/i.test(part));
+}
+
+export function checkTargets(name: string): string[] {
+  if (typeof name !== 'string' || name.length > 160 || redactText(name) !== name) throw new Error('Invalid check');
+  const match = /^(?:node --test|npm test|npm run test|pnpm test|pnpm run test|yarn test|bun test)(?: (.+))?$/.exec(name);
+  const targets = match?.[1]?.split(' ') ?? [];
+  if (!match || match[0] !== name || targets.length > 12 || !targets.every(safeCheckPath)) throw new Error('Invalid check');
+  return [...new Set(targets)];
+}
+
 const receiptPrefix = 'observation:';
 const unknownGoal = 'Goal not captured yet';
 const provisionalNext = 'Inspect the changed files and ask the user what goal to save.';
@@ -323,8 +336,14 @@ export class ContextMemoryStore {
   }
 
   recordCheckReceipt(scope: Scope, source: Source, name: string, result: 'passed' | 'failed', fingerprint: Record<string, string | null>, head: string | null, generation: string, nativeEventId?: string): CaptureReceipt | undefined {
-    if (!/^(?:node --test|npm test|npm run test|pnpm test|pnpm run test|yarn test|bun test)(?: [\w./-]+)*$/.test(name) ||
-      name.length > 160 || redactText(name) !== name || (result !== 'passed' && result !== 'failed')) throw new Error('Invalid check');
+    const targets = checkTargets(name);
+    if ((result !== 'passed' && result !== 'failed') || !fingerprint || typeof fingerprint !== 'object' ||
+      Array.isArray(fingerprint) || Object.entries(fingerprint).some(([path, hash]) =>
+        !safeCheckPath(path) || (hash !== null && (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash)))) ||
+      (head !== null && (typeof head !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)))) throw new Error('Invalid check');
+    const evidence: Record<string, string | null> = Object.assign(Object.create(null), fingerprint);
+    for (const target of targets) if (!(target in evidence)) evidence[target] = null;
+    if (Object.keys(evidence).length > 12) throw new Error('Invalid check');
     return this.transaction(() => {
       const binding = this.getBindingHandle(scope, source);
       if (!binding || binding.generation !== generation || binding.task.state === 'finished') return;
@@ -334,7 +353,7 @@ export class ContextMemoryStore {
       if (!this.reserveObservations(task.id, source, 1)) return;
       this.db.prepare('INSERT INTO observations(id,task,client,session,kind,payload) VALUES(?,?,?,?,?,?)')
         .run(id, task.id, source.client, source.sessionId, 'check_result',
-          encode({ name, result, fingerprint: encode(fingerprint), head: head ?? "" }));
+          encode({ name, result, fingerprint: encode(evidence), head: head ?? "" }));
       return { id: task.id, revision: task.revision };
     });
   }

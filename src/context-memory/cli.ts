@@ -11,7 +11,7 @@ import { setupContextMemory, uninstallContextMemory, type SetupOptions } from '.
 import { doctorContextMemory } from './doctor.js';
 import { setupCopilotContextMemory, uninstallCopilotContextMemory, doctorCopilotContextMemory } from './copilot-setup.js';
 import { setupOpenCodeContextMemory, uninstallOpenCodeContextMemory, doctorOpenCodeContextMemory } from './opencode-setup.js';
-import { ContextMemoryStore } from './store.js';
+import { ContextMemoryStore, checkTargets, safeCheckPath } from './store.js';
 import { ContextMemoryService, renderCurrentBrief, renderStartupRules, validateDelta } from './service.js';
 import { decisionConflicts, describeDecision, isActiveDecision, type ReviewAction } from './decisions.js';
 import { redactText } from './redact.js';
@@ -165,11 +165,13 @@ async function main() {
       }
       case 'observe-check': {
         const input = readInput();
+        const targets = checkTargets(input.name);
         const binding = store.getBindingHandle(scope, source);
         let receipt;
         if (binding && binding.task.state !== 'finished') {
           const { task } = binding;
-          const paths = [...new Set([...(task.snapshot.paths ?? []), ...store.getRecovery(scope, task.id)])].slice(0, 12);
+          const paths = [...new Set([...targets, ...(task.snapshot.paths ?? []), ...store.getRecovery(scope, task.id)])]
+            .filter(safeCheckPath).slice(0, 12);
           const observed = inspectWorkspace(process.cwd(), paths, home);
           receipt = store.recordCheckReceipt(scope, source, input.name, input.result, observed.fingerprint, observed.head, binding.generation,
             typeof input.eventId === 'string' ? input.eventId : undefined);

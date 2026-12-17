@@ -145,9 +145,11 @@ it('keeps distinct check targets and marks results historical after an edit', as
   const git = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { stdio: 'ignore' });
   git('init', '-q');
   writeFileSync(join(repo, 'retry.ts'), 'first');
+  writeFileSync(join(repo, 'retry.test.ts'), 'retry test');
+  writeFileSync(join(repo, 'logging.test.ts'), 'logging test');
   git('add', '.');
   git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'initial');
-  const observed = inspectWorkspace(repo, ['retry.ts']);
+  const observed = inspectWorkspace(repo, ['retry.ts', 'retry.test.ts', 'logging.test.ts']);
   const saved = service.checkpoint(scope, task.id, 1, 'paths', { paths: ['retry.ts'] }, source, observed.fingerprint);
   const generation = store.getBindingHandle(scope, source)!.generation;
   store.recordCheck(scope, source, 'node --test retry.test.ts', 'failed', observed.fingerprint, observed.head, generation);

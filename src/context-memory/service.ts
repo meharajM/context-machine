@@ -2,7 +2,7 @@ import { z } from 'zod/v4';
 import * as path from 'node:path';
 import { redactText } from './redact.js';
 import { safeRelativePath, inspectWorkspace, fingerprintFile } from './workspace.js';
-import { ContextMemoryStore, type Scope, type Source, type Snapshot, type Delta, type Task } from './store.js';
+import { ContextMemoryStore, checkTargets, safeCheckPath, type Scope, type Source, type Snapshot, type Delta, type Task } from './store.js';
 import { renderBrief, renderProjectRules } from './brief.js';
 import { decisionApplies, isActiveDecision, validateProposals } from './decisions.js';
 
@@ -97,11 +97,18 @@ export function renderCurrentBrief(task: Task, store: ContextMemoryStore, cwd: s
       fingerprint: JSON.parse(p.fingerprint), head: p.head || null });
   }
   const evidence = new Map(checks.map(c => [c.name, c]));
-  const display = [...evidence.values()].map(c => {
+  const display = [...evidence.values()].flatMap(c => {
+    let targets: string[];
+    try { targets = checkTargets(c.name); }
+    catch {
+      drift.unshift('Check evidence incomplete: unsafe check omitted.');
+      return [];
+    }
     const paths = Object.entries(c.fingerprint);
     const fresh = !!c.head && c.head === current.head && paths.length > 0 &&
-      paths.every(([p, hash]) => hash !== null && safeRelativePath(p) && fingerprintFile(current.root, p) === hash);
-    return { name: c.name, result: c.result, freshness: fresh ? 'tracked files unchanged' : 'historical or unknown' };
+      targets.every(p => Object.hasOwn(c.fingerprint, p)) &&
+      paths.every(([p, hash]) => hash !== null && safeCheckPath(p) && fingerprintFile(current.root, p) === hash);
+    return [{ name: c.name, result: c.result, freshness: fresh ? 'tracked files unchanged' : 'historical or unknown' }];
   });
   const scope = { ...task.scope, worktreeId: current.worktreeId,
     branch: current.branch === '(detached)' ? '(detached):' + current.head : current.branch,
