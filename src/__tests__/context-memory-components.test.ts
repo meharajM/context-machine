@@ -2,10 +2,38 @@ import { expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { createHash } from 'node:crypto';
 import { parse } from 'jsonc-parser';
 import { doctorAgentComponents, installAgentComponents, uninstallAgentComponents, type ComponentClient } from '../context-memory/components.js';
 
 const skills = ['contextengine', 'team-project-memory', 'team-memory-search', 'team-memory-capture', 'team-memory-maintenance'];
+
+it('upgrades only unchanged owned legacy MCP entries', () => {
+  const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+  for (const client of ['codex', 'claude', 'opencode'] as const) {
+    const f = fixture();
+    try {
+      installAgentComponents(f.options(client));
+      const relative = client === 'codex' ? '.codex/config.toml' : client === 'claude' ? '.mcp.json' : 'opencode.jsonc';
+      const file = path.join(f.root, relative);
+      const stateFile = path.join(f.root, '.context-machine-components-install.json');
+      const current = fs.readFileSync(file, 'utf8');
+      const legacy = current.replace('@mhrj/contextengine-mcp@0.1.4', '@mhrj/contextengine-mcp');
+      const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+      const entry = client === 'codex' ? legacy.trim() : JSON.stringify(parse(legacy)[client === 'opencode' ? 'mcp' : 'mcpServers'].contextengine);
+      state.mcp[relative].entryHash = digest(entry);
+      state.mcp[relative].contentHash = digest(legacy);
+      fs.writeFileSync(file, legacy);
+      fs.writeFileSync(stateFile, JSON.stringify(state));
+      installAgentComponents(f.options(client));
+      expect(fs.readFileSync(file, 'utf8')).toContain('@mhrj/contextengine-mcp@0.1.4');
+      expect(doctorAgentComponents(f.options(client)).ok).toBe(true);
+      fs.writeFileSync(file, legacy.replace('"-y"', '"--yes"'));
+      expect(() => installAgentComponents(f.options(client))).toThrow();
+      expect(fs.readFileSync(file, 'utf8')).toBe(legacy.replace('"-y"', '"--yes"'));
+    } finally { fs.rmSync(f.root, { recursive: true, force: true }); }
+  }
+});
 
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'context-machine-components-'));
@@ -41,7 +69,7 @@ it('shares the Claude and Copilot MCP entry and keeps it until last client unins
     installAgentComponents(f.options('copilot'));
     const configFile = path.join(f.root, '.mcp.json');
     const config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
-    expect(config.mcpServers.contextengine).toEqual({ type: 'stdio', command: 'npx', args: ['-y', '@mhrj/contextengine-mcp'] });
+    expect(config.mcpServers.contextengine).toEqual({ type: 'stdio', command: 'npx', args: ['-y', '@mhrj/contextengine-mcp@0.1.4'] });
     uninstallAgentComponents(f.options('claude'));
     expect(JSON.parse(fs.readFileSync(configFile, 'utf8')).mcpServers.contextengine).toBeDefined();
     uninstallAgentComponents(f.options('copilot'));
@@ -57,7 +85,7 @@ it('preserves OpenCode JSONC comments and unrelated settings through install and
     installAgentComponents(f.options('opencode'));
     const installed = fs.readFileSync(file, 'utf8');
     expect(installed).toContain('// keep comment');
-    expect(parse(installed).mcp.contextengine.command).toEqual(['npx', '-y', '@mhrj/contextengine-mcp']);
+    expect(parse(installed).mcp.contextengine.command).toEqual(['npx', '-y', '@mhrj/contextengine-mcp@0.1.4']);
     uninstallAgentComponents(f.options('opencode'));
     const removed = fs.readFileSync(file, 'utf8');
     expect(removed).toContain('// keep comment');

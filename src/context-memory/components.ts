@@ -16,7 +16,9 @@ const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const clients: ComponentClient[] = ['codex', 'claude', 'opencode', 'copilot'];
 const codexStart = '# >>> Context Machine managed MCP server';
 const codexEnd = '# <<< Context Machine managed MCP server';
-const mcpCommand = ['npx', '-y', '@mhrj/contextengine-mcp'];
+const mcpPackage = '@mhrj/contextengine-mcp@0.1.4';
+const legacyMcpPackage = '@mhrj/contextengine-mcp';
+const mcpCommand = ['npx', '-y', mcpPackage];
 
 type McpRecord = { clients: ComponentClient[]; owned: boolean; entryHash: string; contentHash: string; fileCreated: boolean };
 type InstallState = {
@@ -144,10 +146,10 @@ function entryPath(client: ComponentClient): string[] {
   return ['mcpServers', 'contextengine'];
 }
 
-function entryFor(client: ComponentClient): JsonObject {
+function entryFor(client: ComponentClient, packageName = mcpPackage): JsonObject {
   return client === 'opencode'
-    ? { type: 'local', command: mcpCommand }
-    : { type: 'stdio', command: 'npx', args: ['-y', '@mhrj/contextengine-mcp'] };
+    ? { type: 'local', command: packageName === mcpPackage ? mcpCommand : ['npx', '-y', packageName] }
+    : { type: 'stdio', command: 'npx', args: ['-y', packageName] };
 }
 
 function at(value: unknown, keys: string[]): unknown {
@@ -180,19 +182,21 @@ function codexBlock(source: string): string | null {
   return source.slice(start, end + codexEnd.length);
 }
 
-function expectedCodexBlock(): string {
-  return `${codexStart}\n[mcp_servers.contextengine]\ncommand = "npx"\nargs = ["-y", "@mhrj/contextengine-mcp"]\n${codexEnd}`;
+function expectedCodexBlock(packageName = mcpPackage): string {
+  return `${codexStart}\n[mcp_servers.contextengine]\ncommand = "npx"\nargs = ["-y", "${packageName}"]\n${codexEnd}`;
 }
 
 function sameCodexServer(source: string): boolean {
   const section = /^\[mcp_servers\.contextengine\]\s*([\s\S]*?)(?=^\[|\s*$)/m.exec(source)?.[1];
   return !!section && /^command\s*=\s*["']npx["']\s*$/m.test(section) &&
-    /^args\s*=\s*\[\s*["']-y["']\s*,\s*["']@mhrj\/contextengine-mcp["']\s*\]\s*$/m.test(section);
+    /^args\s*=\s*\[\s*["']-y["']\s*,\s*["']([^"']+)["']\s*\]\s*$/m.exec(section)?.[1] === mcpPackage;
 }
 
-function addCodex(source: string): { text: string; owned: boolean } {
+function addCodex(source: string, record?: McpRecord): { text: string; owned: boolean } {
   const block = codexBlock(source);
   if (block !== null) {
+    if (block === expectedCodexBlock(legacyMcpPackage) && record?.owned && hash(block) === record.entryHash)
+      return { text: source.replace(block, expectedCodexBlock()), owned: true };
     if (block !== expectedCodexBlock()) throw new Error('Context Machine MCP config changed; preserve and review it first');
     return { text: source, owned: true };
   }
@@ -259,14 +263,18 @@ export function installAgentComponents(options: ComponentOptions): string[] {
   let fileCreated = state.mcp[relative]?.fileCreated ?? !fs.existsSync(file);
   if (state.mcp[relative] && hash(source) !== state.mcp[relative].contentHash) fileCreated = false;
   if (options.client === 'codex') {
-    const result = addCodex(source);
+    const result = addCodex(source, state.mcp[relative]);
     content = result.text;
     owned = state.mcp[relative]?.owned ?? result.owned;
   } else {
     const config = parseJsonConfig(source, options.client !== 'opencode');
     const record = state.mcp[relative];
     const current = at(config, pathKeys);
-    if (current !== undefined) {
+    if (current !== undefined && record?.owned && hash(JSON.stringify(current)) === record.entryHash &&
+        JSON.stringify(current) === JSON.stringify(entryFor(options.client, legacyMcpPackage))) {
+      content = updateJson(source, options.client, entryFor(options.client));
+      owned = true;
+    } else if (current !== undefined) {
       if (!equivalent(options.client, current)) throw new Error('A different contextengine MCP server is already configured in ' + relative);
       if (record?.owned && hash(JSON.stringify(current)) !== record.entryHash)
         throw new Error('Context Machine MCP config changed; preserve and review it first');

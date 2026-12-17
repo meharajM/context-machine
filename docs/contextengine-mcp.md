@@ -91,6 +91,8 @@ CONTEXT_ENGINE_GDRIVE_CREDENTIALS=~/.contextengine/.gdrive-credentials.json
 | `apply_context_patch` | Apply a pending patch to `context.md`. |
 | `undo_context_patch` | Restore the latest `context.md` backup. |
 
+Search advertises the MCP read-only hint and does not migrate or sync data. Client approval rules still apply. Legacy agent-loop sessions migrate when a mutating tool is first used, so reading those sessions before that operation may return no data.
+
 ## Legacy compatibility
 
 The server also ships the original `agent-loop-mcp` workflow so existing clients can migrate without breaking.

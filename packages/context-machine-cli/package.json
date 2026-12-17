@@ -19,7 +19,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@mhrj/contextengine-mcp": "^0.1.3",
+    "@mhrj/contextengine-mcp": "0.1.4",
     "@mhrj/team-project-memory-skill": "^0.2.0"
   },
   "license": "MIT",

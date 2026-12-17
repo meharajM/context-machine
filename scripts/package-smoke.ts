@@ -29,6 +29,7 @@ async function main() {
     tarballPath = await packRepository(cwd);
     await execNpm(['init', '-y'], tmpDir);
     await execNpm(['install', tarballPath], tmpDir);
+    await smokeReadOnlyMcp(tmpDir);
 
     const client = new RawMcpClient({
       command: getNodeBinPath(tmpDir, 'contextengine-mcp'),
@@ -65,6 +66,65 @@ async function main() {
   }
 }
 
+async function smokeReadOnlyMcp(tmpDir: string) {
+  const home = path.join(tmpDir, 'readonly-home');
+  const root = path.join(tmpDir, 'readonly-memory');
+  const project = path.join(root, 'projects', 'Smoke');
+  const old = path.join(home, '.agent-loop-mcp');
+  const bin = path.join(tmpDir, 'readonly-bin');
+  await fs.mkdir(path.join(project, 'topics'), { recursive: true });
+  await fs.mkdir(old, { recursive: true });
+  await fs.mkdir(bin);
+  await fs.writeFile(path.join(project, 'context.md'), '---\nproject: Smoke\ncreated: "2026-01-01"\nupdated: "2026-01-01"\nversion: 1\n---\nneedle in context\n');
+  await fs.writeFile(path.join(project, 'topics', 'archive.md'), 'needle in archive\n');
+  await fs.writeFile(path.join(old, 'legacy.md'), 'legacy session');
+  if (process.platform !== 'win32') {
+    await fs.writeFile(path.join(bin, 'git'), '#!/bin/sh\necho called > "$HOME/git-called"\nexit 1\n', { mode: 0o755 });
+  }
+  const before = await fileSnapshot(root);
+  const client = new RawMcpClient({
+    command: getNodeBinPath(tmpDir, 'contextengine-mcp'), args: ['--root', root], cwd: tmpDir, stderr: 'pipe',
+    shell: process.platform === 'win32',
+    env: { ...isolatedMcpEnvironment(home), PATH: bin + path.delimiter + process.env.PATH,
+      CONTEXT_ENGINE_SYNC_MODE: 'git', CONTEXT_ENGINE_GIT_REPO: 'file:///nonexistent-context-engine-test' },
+  });
+  try {
+    await client.start();
+    const { tools } = await client.listTools();
+    assert.equal(tools.find(tool => tool.name === 'search_context_topics')?.annotations?.readOnlyHint, true);
+    assert.ok(tools.filter(tool => tool.name !== 'search_context_topics').every(tool => tool.annotations?.readOnlyHint !== true));
+    const hit = await client.callToolText('search_context_topics', { project: 'Smoke', query: 'needle' });
+    assert.match(hit, /needle in context/);
+    assert.match(hit, /needle in archive/);
+    assert.match(await client.callToolText('search_context_topics', { project: 'Smoke', query: 'absent' }), /No results/);
+    assert.equal((await client.callTool('search_context_topics', { project: 'Missing', query: 'needle' })).isError, true);
+    assert.deepEqual(await fileSnapshot(root), before);
+    assert.deepEqual(await fs.readdir(old), ['legacy.md']);
+    await assert.rejects(fs.access(path.join(home, 'git-called')), { code: 'ENOENT' });
+    const canary = path.join(home, 'executed');
+    const unsafe = path.join(root, 'projects', 'Unsafe');
+    await fs.mkdir(unsafe);
+    await fs.writeFile(path.join(unsafe, 'context.md'), `---js\n({project:'Unsafe',created:'x',updated:'x',version:1,evil:require('fs').writeFileSync(${JSON.stringify(canary)},'executed')})\n---\nneedle\n`);
+    assert.equal((await client.callTool('search_context_topics', { project: 'Unsafe', query: 'needle' })).isError, true);
+    await assert.rejects(fs.access(canary), { code: 'ENOENT' });
+  } finally { await client.close(); }
+  console.log('Packed MCP: read-only annotation, hit, miss, missing context, no migration or sync');
+}
+
+async function fileSnapshot(root: string): Promise<string[]> {
+  const entries: string[] = [];
+  async function walk(dir: string) {
+    for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name);
+      const relative = path.relative(root, file);
+      if (entry.isDirectory()) { entries.push(relative + '/'); await walk(file); }
+      else entries.push(relative + ':' + (await fs.readFile(file)).toString('base64'));
+    }
+  }
+  await walk(root);
+  return entries.sort();
+}
+
 async function smokePackedCli(cwd: string, tmpDir: string) {
   const root = path.join(tmpDir, 'context-machine-cli');
   const home = path.join(root, 'home');
@@ -79,6 +139,9 @@ async function smokePackedCli(cwd: string, tmpDir: string) {
   assert.ok(filename);
   await execFileAsync('npm', ['install', path.join(root, filename)], { cwd: tmpDir, env });
   const pkg = path.join(tmpDir, 'node_modules', '@mhrj', 'context-machine');
+  const mcp = path.join(tmpDir, 'node_modules', '@mhrj', 'contextengine-mcp', 'package.json');
+  assert.equal(JSON.parse(await fs.readFile(mcp, 'utf8')).version, '0.1.4');
+  assert.equal(JSON.parse(await fs.readFile(path.join(pkg, 'package.json'), 'utf8')).dependencies['@mhrj/contextengine-mcp'], '0.1.4');
   const launcher = path.join(pkg, 'dist/build/context-memory/cli.js');
   const setup = ['setup', '--client', 'opencode'];
   const doctor = ['doctor', '--client', 'opencode'];
@@ -92,6 +155,16 @@ async function smokePackedCli(cwd: string, tmpDir: string) {
   run(launcher, ['enroll']);
   run(launcher, setup);
   assert.deepEqual(JSON.parse(run(launcher, setup)), { memory: [], bundled: [] });
+  const config = path.join(repo, 'opencode.jsonc');
+  assert.match(await fs.readFile(config, 'utf8'), /@mhrj\/contextengine-mcp@0\.1\.4/);
+  const command = JSON.parse(await fs.readFile(config, 'utf8')).mcp.contextengine.command as string[];
+  const configuredMcp = new RawMcpClient({ command: command[0], args: [...command.slice(1), '--root', path.join(root, 'mcp-memory')],
+    cwd: repo, env: { ...env, npm_config_offline: 'true' }, stderr: 'pipe', shell: process.platform === 'win32' });
+  try {
+    await configuredMcp.start();
+    const { tools } = await configuredMcp.listTools();
+    assert.equal(tools.find(tool => tool.name === 'search_context_topics')?.annotations?.readOnlyHint, true);
+  } finally { await configuredMcp.close(); }
 
   const runtimes = await fs.readdir(runtimeBase);
   assert.equal(runtimes.length, 1);

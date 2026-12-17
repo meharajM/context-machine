@@ -30,7 +30,9 @@ export async function readContext(
 ): Promise<ContextMemory | null> {
   try {
     const raw = await fs.readFile(getContextFilePath(config, project), 'utf-8');
-    const { data, content } = matter(raw);
+    // gray-matter evaluates JavaScript front matter by default.
+    const rejectJavaScript = () => { throw new Error('JavaScript front matter is not supported'); };
+    const { data, content } = matter(raw, { engines: { javascript: rejectJavaScript, js: rejectJavaScript } });
     return {
       state: ContextStateSchema.parse(data),
       content,

@@ -37,13 +37,9 @@ const { values } = parseArgs({
 });
 
 const config = await loadConfig(typeof values.root === 'string' ? values.root : undefined);
-const migratedCount = await migrateIfNeeded(config);
-if (migratedCount > 0) {
-  await syncIfEnabled(config);
-}
 const server = new McpServer({
   name: 'contextengine-mcp',
-  version: '0.1.0',
+  version: '0.1.4',
 });
 
 server.registerResource(
@@ -148,6 +144,7 @@ server.registerTool(
   'search_context_topics',
   {
     description: 'Full-text search across context.md and archived topics.',
+    annotations: { readOnlyHint: true },
     inputSchema: {
       project: z.string(),
       query: z.string(),
@@ -341,6 +338,8 @@ async function runReadTool(
 async function runMutatingTool(
   handler: () => Promise<string | ToolTextResult>,
 ) {
+  const migratedCount = await migrateIfNeeded(config);
+  if (migratedCount > 0) await syncIfEnabled(config);
   const result = await handler();
   if (!(typeof result === 'object' && result !== null && 'isError' in result && result.isError)) {
     await syncIfEnabled(config);

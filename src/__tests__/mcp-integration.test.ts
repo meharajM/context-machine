@@ -29,6 +29,65 @@ describe('mcp stdio integration', () => {
     await fs.rm(tmpDir, { recursive: true, force: true });
   });
 
+  it('searches without migrating, writing or syncing', async () => {
+    const root = path.join(tmpDir, 'memory');
+    const home = path.join(tmpDir, 'home');
+    const project = path.join(root, 'projects', 'Smoke');
+    const old = path.join(home, '.agent-loop-mcp');
+    const bin = path.join(tmpDir, 'bin');
+    await fs.mkdir(path.join(project, 'topics'), { recursive: true });
+    await fs.mkdir(old, { recursive: true });
+    await fs.mkdir(bin);
+    await fs.writeFile(path.join(project, 'context.md'), '---\nproject: Smoke\ncreated: "2026-01-01"\nupdated: "2026-01-01"\nversion: 1\n---\n# Notes\nneedle in context\n');
+    await fs.writeFile(path.join(project, 'topics', 'archive.md'), 'needle in archive\n');
+    await fs.writeFile(path.join(old, 'legacy.md'), 'legacy session');
+    if (process.platform !== 'win32') {
+      await fs.writeFile(path.join(bin, 'git'), '#!/bin/sh\necho called > "$HOME/git-called"\nexit 1\n', { mode: 0o755 });
+    }
+    const before = await snapshot(tmpDir);
+    transport = new StdioClientTransport({
+      command: getTsxCommand(), args: getTsxArgs(root), cwd: process.cwd(), stderr: 'pipe',
+      env: { ...isolatedMcpEnvironment(home), PATH: bin + path.delimiter + process.env.PATH,
+        CONTEXT_ENGINE_SYNC_MODE: 'git', CONTEXT_ENGINE_GIT_REPO: 'file:///nonexistent-context-engine-test' },
+    });
+    client = new Client({ name: 'read-only-test', version: '1.0.0' }, { capabilities: {} });
+    await client.connect(transport);
+    const { tools } = await client.listTools();
+    expect(tools.find(tool => tool.name === 'search_context_topics')?.annotations?.readOnlyHint).toBe(true);
+    expect(tools.filter(tool => tool.name !== 'search_context_topics').every(tool => tool.annotations?.readOnlyHint !== true)).toBe(true);
+    expect(await callToolText(client, 'search_context_topics', { project: 'Smoke', query: 'needle' })).toContain('needle in context');
+    expect(await callToolText(client, 'search_context_topics', { project: 'Smoke', query: 'needle' })).toContain('needle in archive');
+    expect(await callToolText(client, 'search_context_topics', { project: 'Smoke', query: 'absent' })).toContain('No results');
+    const missing = await client.callTool({ name: 'search_context_topics', arguments: { project: 'Missing', query: 'needle' } });
+    expect(missing.isError).toBe(true);
+    expect(getFirstText(missing.content)).toContain('No context');
+    expect(await snapshot(tmpDir)).toEqual(before);
+    const canary = path.join(home, 'executed');
+    const unsafe = path.join(root, 'projects', 'Unsafe');
+    await fs.mkdir(unsafe);
+    await fs.writeFile(path.join(unsafe, 'context.md'), `---js\n({project:'Unsafe',created:'x',updated:'x',version:1,evil:require('fs').writeFileSync(${JSON.stringify(canary)},'executed')})\n---\nneedle\n`);
+    expect((await client.callTool({ name: 'search_context_topics', arguments: { project: 'Unsafe', query: 'needle' } })).isError).toBe(true);
+    await expect(fs.access(canary)).rejects.toMatchObject({ code: 'ENOENT' });
+  }, 30000);
+
+  it('defers legacy migration until a mutating tool is used', async () => {
+    const root = path.join(tmpDir, 'missing-memory');
+    const home = path.join(tmpDir, 'home');
+    const old = path.join(home, '.agent-loop-mcp');
+    await fs.mkdir(old, { recursive: true });
+    await fs.writeFile(path.join(old, 'legacy.md'), 'legacy session');
+    transport = new StdioClientTransport({
+      command: getTsxCommand(), args: getTsxArgs(root), cwd: process.cwd(), stderr: 'pipe',
+      env: isolatedMcpEnvironment(home),
+    });
+    client = new Client({ name: 'migration-test', version: '1.0.0' }, { capabilities: {} });
+    await client.connect(transport);
+    expect((await client.callTool({ name: 'search_context_topics', arguments: { project: 'Missing', query: 'needle' } })).isError).toBe(true);
+    await expect(fs.access(root)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await callToolText(client, 'init_context', { project: 'Smoke' })).toContain('Initialized');
+    expect(await fs.readFile(path.join(root, 'sessions', 'legacy.md'), 'utf8')).toBe('legacy session');
+  }, 30000);
+
   it('exposes tools, resources, and end-to-end workflows over stdio', async () => {
     transport = new StdioClientTransport({
       command: getTsxCommand(),
@@ -110,6 +169,20 @@ describe('mcp stdio integration', () => {
     expect(getFirstText(loopResource.contents)).toContain('Ran smoke test');
   }, 30000);
 });
+
+async function snapshot(root: string): Promise<string[]> {
+  const entries: string[] = [];
+  async function walk(dir: string) {
+    for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name);
+      const relative = path.relative(root, file);
+      if (entry.isDirectory()) { entries.push(relative + '/'); await walk(file); }
+      else entries.push(relative + ':' + (await fs.readFile(file)).toString('base64'));
+    }
+  }
+  await walk(root);
+  return entries.sort();
+}
 
 function getTsxCommand(): string {
   return process.execPath;

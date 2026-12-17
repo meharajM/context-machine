@@ -25,6 +25,7 @@ interface TextResult {
 
 interface ToolDefinition {
   name: string;
+  annotations?: { readOnlyHint?: boolean };
 }
 
 interface ResourceTemplateDefinition {

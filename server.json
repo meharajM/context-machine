@@ -3,7 +3,7 @@
   "name": "io.github.meharajM/contextengine-mcp",
   "title": "ContextEngine MCP",
   "description": "Search project notes, record debugging outcomes and review Markdown patches over MCP.",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "websiteUrl": "https://meharajm.github.io/context-machine/#tools",
   "repository": {
     "url": "https://github.com/meharajM/context-machine",
@@ -13,7 +13,7 @@
     {
       "registryType": "npm",
       "identifier": "@mhrj/contextengine-mcp",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "transport": {
         "type": "stdio"
       }
