@@ -158,11 +158,14 @@ async function smokePackedCli(cwd: string, tmpDir: string) {
     assert.equal(child.result.metadata, undefined);
     const check = {
       id: 'check-1', sessionID: 'package-smoke', status: 'completed', tool: 'shell',
-      input: { command: 'npm run test /outside/private.ts keys/app.key .env.local' },
+      input: { command: 'npm run test' },
       result: { output: { exitCode: 0 } },
     };
     await hooks['execute.after'](check);
     assert.deepEqual(check.result.metadata?.contextMachineMemory, capture ? receipt : undefined);
+    const targeted = { ...check, id: 'external-check', input: { command: 'npm run test /outside/private.ts keys/app.key .env.local' }, result: { output: { exitCode: 0 } } };
+    await hooks['execute.after'](targeted);
+    assert.equal(targeted.result.metadata, undefined);
     const duplicate = { ...check, result: { output: { exitCode: 0 } } };
     await hooks['execute.after'](duplicate);
     assert.equal(duplicate.result.metadata, undefined);

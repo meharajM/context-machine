@@ -15,9 +15,23 @@ test('root hooks commit before return, independently of helper delivery', async 
       let input = '';
       process.stdin.on('data', chunk => input += chunk);
       process.stdin.on('end', () => {
-        if (!input) { console.log('[]'); return; }
+        if (!input) {
+          if (process.argv[2] === 'guidance' && process.argv.at(-1) === 'retry') {
+            console.log('Project memory, stored guidance. ' + (fs.existsSync('reset-ok') ? 'current' : 'stale'));
+          } else console.log('[]');
+          return;
+        }
         const payload = JSON.parse(input);
         fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(payload) + '\\n');
+        if (payload.prompt === 'New task') {
+          if (payload.session_id === 'retry') {
+            if (!fs.existsSync('retry-ready')) { setInterval(() => {}, 10000); return; }
+            if (!fs.existsSync('retry-success')) return;
+            fs.writeFileSync('reset-ok', '');
+          }
+          console.log(JSON.stringify({reset:true}));
+          return;
+        }
         if (payload.tool_use_id === 'slow') { setInterval(() => {}, 10000); return; }
         if (process.argv.at(-1) === 'PostToolUse') console.log(JSON.stringify({recorded:true,id:'task_1',revision:2}));
         if (process.argv.at(-1) === 'UserPromptSubmit') console.log(JSON.stringify({hookSpecificOutput:{additionalContext:'stored brief'}}));
@@ -74,10 +88,10 @@ test('root hooks commit before return, independently of helper delivery', async 
     await hooks['execute.after']({ status: 'error', tool: 'write', input: { path: 'bad' }, sessionID: 'ses_123' });
     await hooks['execute.after']({ status: 'completed', tool: 'patch', sessionID: 'ses_123',
       input: { patchText: '*** Begin Patch\n*** Update File: src/a.ts\n*** Add File: src/b.ts\n+secret content\n*** Update File: C:/Users/name/private.ts\n*** End Patch' } });
-    for (const command of ['npm test\necho done', 'pnpm test\recho done', 'yarn test\r\n', 'npm test --prefix /another/project', 'npm test --help']) {
+    for (const command of ['npm test\necho done', 'pnpm test\recho done', 'yarn test\r\n', 'npm test --prefix /another/project', 'npm test --help', 'node --test ../sibling/private.ts', 'node --test /tmp/private.ts']) {
       await hooks['execute.after']({ status: 'completed', tool: 'shell', sessionID: 'ses_123', input: { command }, result: { output: { exitCode: 0 } } });
     }
-    await hooks['execute.after']({ status: 'completed', tool: 'shell', sessionID: 'ses_123', input: { command: 'node --test\t/outside/private.ts .env.local' }, result: { output: { exitCode: 7 } } });
+    await hooks['execute.after']({ status: 'completed', tool: 'shell', sessionID: 'ses_123', input: { command: 'node --test' }, result: { output: { exitCode: 7 } } });
     await hooks['execute.after']({ status: 'completed', tool: 'shell', sessionID: 'ses_123', input: { command: 'node --test && echo secret' }, result: { output: { exitCode: 0 } } });
     hooks['experimental.idle']({ sessionID: 'ses_123' });
     await waitFor(() => calls.filter(x => x[0] === 'prompt').length === 2);
@@ -146,5 +160,22 @@ test('root hooks commit before return, independently of helper delivery', async 
     await waitFor(() => calls.some(x => x[0] === 'interrupt' && x[1].sessionID === 'ses_child_3'));
     release?.();
     await waitFor(() => calls.filter(x => x[0] === 'interrupt' && x[1].sessionID === 'ses_child_3').length === 2);
+    const retryContext = { sessionID: 'retry', agent: 'build', system: [] as { text: string }[], messages: [{ role: 'user', content: 'New task: switch' }] };
+    await hooks.prompt({ sessionID: 'retry', messageID: 'new-prompt-id', prompt: { text: 'New task: switch' } });
+    const gated = { ...whilePending, id: 'gated-edit', sessionID: 'retry', result: { metadata: {} } };
+    await hooks['execute.after'](gated);
+    expect(gated.result.metadata).toEqual({});
+    fs.writeFileSync(path.join(root, 'retry-ready'), '');
+    await hooks.context(retryContext);
+    expect(retryContext.system).toEqual([]);
+    await hooks['execute.after']({ ...gated, id: 'gated-check', tool: 'shell', input: { command: 'npm test' }, result: { output: { exitCode: 0 } } });
+    expect(fs.readFileSync(log, 'utf8')).not.toMatch(/gated-edit|gated-check/);
+    fs.writeFileSync(path.join(root, 'retry-success'), '');
+    await hooks.context(retryContext);
+    expect(retryContext.system.map(item => item.text)).toContain('Project memory, stored guidance. current');
+    const retries = fs.readFileSync(log, 'utf8').trim().split('\n').map(s => JSON.parse(s)).filter(call => call.session_id === 'retry');
+    expect(retries.map(call => call.event_id)).toEqual(['new-prompt-id', 'new-prompt-id', 'new-prompt-id']);
+    await hooks['execute.after'](gated);
+    expect(gated.result.metadata).toHaveProperty('contextMachineMemory');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }, 12000);

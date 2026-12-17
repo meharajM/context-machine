@@ -28,6 +28,7 @@ export default {
     const pending = new Map();
     const children = new Map();
     const seen = new Map();
+    const resets = new Map();
     const roots = new Map();
     const directory = ctx.location.directory;
     const run = (args, input) => new Promise(resolve => {
@@ -67,29 +68,57 @@ export default {
         return true;
       } catch { /* Failed or skipped capture has no receipt. */ }
     };
+    const remember = (session, value) => {
+      seen.set(session, value);
+      if (seen.size > 256) seen.delete(seen.keys().next().value);
+    };
+    const applyReset = (session, reset, previous) => {
+      if (!reset.attempt) reset.attempt = (async () => {
+        await previous;
+        if (resets.get(session) !== reset) return;
+        const output = await hook('UserPromptSubmit', payload('UserPromptSubmit', session, {
+          prompt: 'New task', event_id: reset.eventId ?? reset.hash,
+        }));
+        try {
+          if (JSON.parse(output)?.reset === true && resets.get(session) === reset) {
+            remember(session, { hash: reset.hash, eventId: reset.eventId });
+            resets.delete(session);
+          }
+        } catch { /* Keep capture paused until the reset is acknowledged. */ }
+      })().finally(() => { reset.attempt = undefined; });
+      return reset.attempt;
+    };
     const resume = async (session, prompt, messageID) => {
       if (typeof prompt !== 'string') return;
       const prior = seen.get(session);
       const hash = digest(prompt);
       const newTask = isNewTask(prompt);
       const eventId = typeof messageID === 'string' && /^[A-Za-z0-9_.:-]{1,200}$/.test(messageID) ? messageID : undefined;
-      if (newTask && prior?.hash === hash && (!eventId || !prior.eventId || prior.eventId === eventId)) return;
-      if (prior && newTask) {
+      const unresolved = resets.get(session);
+      if (newTask) {
+        const same = entry => entry?.hash === hash && (!eventId || !entry.eventId || entry.eventId === eventId);
+        if (same(unresolved)) return applyReset(session, unresolved);
+        if (!unresolved && same(prior)) return;
+        const reset = { hash, eventId };
+        resets.set(session, reset);
+        pending.delete(session);
         const old = children.get(session);
         children.delete(session);
         if (old?.id) void ctx.session.interrupt({ sessionID: old.id }).catch(() => {});
+        return applyReset(session, reset, unresolved?.attempt);
+      }
+      if (unresolved) {
+        await applyReset(session, unresolved);
+        if (resets.has(session)) return;
       }
       const current = children.get(session);
       if (current) current.notified = undefined;
-      seen.set(session, { hash, eventId });
+      const intent = { hash, eventId };
+      remember(session, intent);
       pending.delete(session);
-      if (seen.size > 256) seen.delete(seen.keys().next().value);
-      if (newTask) {
-        await hook('UserPromptSubmit', payload('UserPromptSubmit', session, { prompt: 'New task', event_id: eventId ?? hash }));
-        return;
-      }
       if (!isResume(prompt)) return;
       const output = await hook('UserPromptSubmit', payload('UserPromptSubmit', session, { prompt: 'Continue' }));
+      if (resets.has(session) || seen.get(session) !== intent) return;
       try {
         const brief = JSON.parse(output).hookSpecificOutput.additionalContext;
         if (typeof brief === 'string') pending.set(session, brief);
@@ -101,9 +130,6 @@ export default {
     });
     await ctx.session.hook('context', async event => {
       if (event.agent === 'context-machine-memory' || !await isRoot(event.sessionID)) return;
-      const guidance = (await run(['guidance', '--client', 'opencode', '--session', event.sessionID]))?.trim();
-      if (guidance?.startsWith('Project memory, stored guidance.') && !event.system.some(item => item.text === guidance))
-        event.system.push({ type: 'text', text: guidance });
       // Initial CLI prompts can be admitted before the project plugin activates.
       const user = event.messages?.findLast(message => message.role === 'user');
       const text = typeof user?.content === 'string' ? user.content :
@@ -112,6 +138,13 @@ export default {
       const synthetic = user?.metadata?.source === 'subagent' || text?.trimStart().startsWith('<background-result');
       if (synthetic && !children.has(event.sessionID)) return;
       if (!synthetic && typeof text === 'string' && (!seen.has(event.sessionID) || isNewTask(text))) await resume(event.sessionID, text);
+      else if (resets.has(event.sessionID)) await applyReset(event.sessionID, resets.get(event.sessionID));
+      if (resets.has(event.sessionID)) return;
+      const intent = seen.get(event.sessionID);
+      const guidance = (await run(['guidance', '--client', 'opencode', '--session', event.sessionID]))?.trim();
+      if (resets.has(event.sessionID) || seen.get(event.sessionID) !== intent) return;
+      if (guidance?.startsWith('Project memory, stored guidance.') && !event.system.some(item => item.text === guidance))
+        event.system.push({ type: 'text', text: guidance });
       if (!children.has(event.sessionID)) {
         const state = { session: event.sessionID, id: undefined, status: 'pending', paths: new Set(), idle: false };
         children.set(event.sessionID, state);
@@ -193,12 +226,12 @@ export default {
     await ctx.tool.hook('execute.after', async event => {
       if (!redactText || event.status !== 'completed' || event.agent === 'context-machine-memory') return;
       const state = children.get(event.sessionID);
-      if (!await isRoot(event.sessionID)) return;
+      if (!await isRoot(event.sessionID) || resets.has(event.sessionID)) return;
       const eventId = typeof event.id === 'string' && /^[A-Za-z0-9_.:-]{1,200}$/.test(event.id) ? event.id : undefined;
       const command = event.tool === 'shell' && typeof event.input?.command === 'string' ? event.input.command : '';
-      // Option flags can redirect the project or print help without running tests.
+      // Only bare runners describe a project-wide command. Arguments can select a different target.
       const name = /[\r\n]/.test(command) ? undefined :
-        /^[ \t]*(node --test|npm test|npm run test|pnpm test|pnpm run test|yarn test|bun test)(?:[ \t]+(?:--|[\w./][\w./-]*))*[ \t]*$/.exec(command)?.[1];
+        /^[ \t]*(node --test|npm test|npm run test|pnpm test|pnpm run test|yarn test|bun test)[ \t]*$/.exec(command)?.[1];
       const exit = event.result?.output?.exitCode;
       const workdir = event.input?.workdir;
       if (name && Number.isSafeInteger(exit) && (workdir === undefined || typeof workdir === 'string' && resolve(directory, workdir) === directory)) {
