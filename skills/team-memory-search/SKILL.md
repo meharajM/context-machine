@@ -4,7 +4,7 @@ description: Search structured project context before repeating debugging, setup
 license: MIT
 metadata:
   author: meharajM
-  version: "0.2.0"
+  version: "0.2.1"
   repository: meharajM/context-machine
 ---
 

@@ -4,7 +4,7 @@ description: Initialize or maintain a git-backed project-context store, includin
 license: MIT
 metadata:
   author: meharajM
-  version: "0.2.0"
+  version: "0.2.1"
   repository: meharajM/context-machine
 ---
 

@@ -4,7 +4,7 @@ description: Capture a short reusable project learning after a non-obvious fix, 
 license: MIT
 metadata:
   author: meharajM
-  version: "0.2.0"
+  version: "0.2.1"
   repository: meharajM/context-machine
 ---
 

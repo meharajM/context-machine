@@ -1,6 +1,6 @@
 {
   "name": "@mhrj/team-project-memory-skill",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Agent Skills for coding teams to find earlier fixes, capture verified decisions and maintain shared project memory.",
   "homepage": "https://meharajm.github.io/context-machine/#tools",
   "repository": {
