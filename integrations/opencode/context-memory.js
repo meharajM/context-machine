@@ -243,7 +243,7 @@ export default {
         ? [...event.input.patchText.matchAll(/^\*\*\* (?:Add File|Delete File|Update File|Move to): (.+)$/gm)].map(m => m[1])
         : ['write', 'edit'].includes(event.tool) ? [event.input?.path] : [];
       const safe = [...new Set(files)].filter(file => typeof file === 'string' && file.length <= 4096)
-        .map(file => isAbsolute(file) ? relative(directory, file) : file)
+        .map(file => isAbsolute(file) ? relative(directory, file) : file.replace(/^(?:\.\/)+/, ''))
         .filter(file => !win32.isAbsolute(file) && !/^[a-z]:/i.test(file) && redactText(file) === file && file.length > 0 && file.length <= 300 && !file.split('/').some(part =>
           !part || part === '.' || part === '..' || /^(?:\.env(?:\..*)?|\.git|.*\.(?:pem|key|p12|pfx))$/i.test(part)) && !/[\\\x00-\x1f]/.test(file))
         .slice(0, 12);

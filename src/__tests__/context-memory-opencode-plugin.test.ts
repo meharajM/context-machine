@@ -87,7 +87,7 @@ test('root hooks commit before return, independently of helper delivery', async 
     expect(calls[0][0]).toBe('permission');
     await hooks['execute.after']({ status: 'error', tool: 'write', input: { path: 'bad' }, sessionID: 'ses_123' });
     await hooks['execute.after']({ status: 'completed', tool: 'patch', sessionID: 'ses_123',
-      input: { patchText: '*** Begin Patch\n*** Update File: src/a.ts\n*** Add File: src/b.ts\n+secret content\n*** Update File: C:/Users/name/private.ts\n*** End Patch' } });
+      input: { patchText: '*** Begin Patch\n*** Update File: ././src/a.ts\n*** Update File: ./../escape.ts\n*** Update File: ./.env.local\n*** Add File: src/b.ts\n+secret content\n*** Update File: C:/Users/name/private.ts\n*** End Patch' } });
     for (const command of ['npm test\necho done', 'pnpm test\recho done', 'yarn test\r\n', 'npm test --prefix /another/project', 'npm test --help', 'node --test ../sibling/private.ts', 'node --test /tmp/private.ts']) {
       await hooks['execute.after']({ status: 'completed', tool: 'shell', sessionID: 'ses_123', input: { command }, result: { output: { exitCode: 0 } } });
     }
@@ -106,6 +106,7 @@ test('root hooks commit before return, independently of helper delivery', async 
     expect(logCalls.find(c => c.hook_event_name === 'PostToolUse').tool_input.command).toContain('*** Update File: src/a.ts');
     expect(logCalls.find(c => c.hook_event_name === 'PostToolUse').tool_input.command).toContain('*** Update File: src/b.ts');
     expect(logCalls.find(c => c.hook_event_name === 'PostToolUse').tool_input.command).not.toContain('C:/Users/name/private.ts');
+    expect(logCalls.find(c => c.hook_event_name === 'PostToolUse').tool_input.command).not.toMatch(/escape\.ts|\.env\.local/);
     expect(JSON.stringify(calls)).not.toContain('secret content');
     expect(calls.at(-1)[1].text).toContain('src/a.ts');
     expect(calls.at(-1)[1].text).not.toContain('C:/Users/name/private.ts');
