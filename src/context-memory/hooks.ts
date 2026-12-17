@@ -109,8 +109,8 @@ export function handleHook(client: string, event: string, input: unknown, home: 
       const eventId = data.event_id ?? data.eventId;
       const requestKey = typeof eventId === 'string' && validSession(eventId)
         ? digest(['event', eventId]) : digest(['prompt', hook.prompt]);
-      store.resetBinding(scope, source, requestKey);
-      if (hasPending) clearPending(pending);
+      const applied = store.resetBinding(scope, source, requestKey);
+      if (applied && hasPending) clearPending(pending);
       if (!start) return '';
     }
     if (start) {

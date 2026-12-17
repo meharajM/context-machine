@@ -133,3 +133,17 @@ test('delivers active chat resumes after an earlier session start without repeat
     expect(handleHook('copilot', 'postToolUse', start, f.home)).toBe('');
   } finally { f.store.close(); }
 });
+
+test('replaying a new-task event preserves a later pending resume delivery', () => {
+  const f = fixture();
+  try {
+    f.service.start(f.scope, { goal: 'Resume this goal' }, { client: 'copilot', sessionId: 'other' }, {});
+    const session = { sessionId: 'root', cwd: f.repo };
+    const start = { ...session, eventId: 'new-1', prompt: 'New task: separate work.' };
+    handleHook('copilot', 'userPromptSubmitted', start, f.home);
+    handleHook('copilot', 'userPromptSubmitted', { ...session, prompt: 'Continue.' }, f.home);
+    handleHook('copilot', 'userPromptSubmitted', start, f.home);
+    expect(handleHook('copilot', 'postToolUse', session, f.home)).toContain('Resume this goal');
+    expect(handleHook('copilot', 'postToolUse', session, f.home)).toBe('');
+  } finally { f.store.close(); }
+});
