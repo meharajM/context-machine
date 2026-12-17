@@ -111,6 +111,7 @@ export function handleHook(client: string, event: string, input: unknown, home: 
         ? digest(['event', eventId]) : digest(['prompt', hook.prompt]);
       const applied = store.resetBinding(scope, source, requestKey);
       if (applied && hasPending) clearPending(pending);
+      if (client === 'opencode') return JSON.stringify({ reset: true });
       if (!start) return '';
     }
     if (start) {
