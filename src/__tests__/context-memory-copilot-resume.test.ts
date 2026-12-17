@@ -44,6 +44,7 @@ test('explicit initial resume injects a brief and binds the actual root session'
     for (const payload of [
       { ...f.start, initial_prompt: 'Continue where I left off. Summarize changes.' },
       { sessionId: 'new-root', cwd: f.repo, initialPrompt: 'Resume the previous task.' },
+      { sessionId: 'new-root', cwd: f.repo, source: 'resume' },
     ]) {
       const output = JSON.parse(handleHook('copilot', 'sessionStart', payload, f.home)).additionalContext;
       expect(output).toContain('Parent session: new-root');
@@ -60,6 +61,8 @@ test('does not bind on generic, malformed, child or mismatched starts', () => {
     f.service.start(f.scope, { goal: 'Private goal' }, { client: 'copilot', sessionId: 'old' }, {});
     for (const payload of [
       { ...f.start, initial_prompt: 'Continue writing a poem.' },
+      { sessionId: 'new-root', cwd: f.repo, source: 'resume', initialPrompt: 'Write a poem.' },
+      { ...f.start, source: 'resume', initial_prompt: 'x'.repeat(8193) },
       { ...f.start, prompt: 'Continue.' },
       { ...f.start, initial_prompt: 'Continue.', agent_id: 'child' },
       { ...f.start, initial_prompt: 'Continue.', parentAgentId: 'parent' },

@@ -80,7 +80,7 @@ export function handleHook(client: string, event: string, input: unknown, home: 
   if (!hook || hook.child || hook.event !== event || !validSession(hook.sessionId) || !path.isAbsolute(hook.cwd)) return '';
   const start = event === 'SessionStart' && client !== 'opencode';
   const resume = event === 'UserPromptSubmit' && client !== 'copilot' && isResumePrompt(hook.prompt || '');
-  const copilotResume = start && client === 'copilot' && (isCopilotResumeStart(input) || isResumePrompt(hook.prompt || ''));
+  const copilotResume = start && client === 'copilot' && (isResumePrompt(hook.prompt || '') || isCopilotResumeStart(input));
   const newTask = (event === 'UserPromptSubmit' || (start && client === 'copilot')) &&
     /^(?:(?:start|begin|switch to) (?:a )?)?new task(?:\s*[:.!-]|\s*$)/i.test((hook.prompt || '').trim());
   const copilotPrompt = client === 'copilot' && event === 'UserPromptSubmit';
@@ -105,7 +105,11 @@ export function handleHook(client: string, event: string, input: unknown, home: 
   try {
     store.adoptRepo(workspace.legacyRepoId, workspace.repoId, workspace.repoName);
     if (newTask) {
-      store.resetBinding(scope, source);
+      const data = input as Record<string, unknown>;
+      const eventId = data.event_id ?? data.eventId;
+      const requestKey = typeof eventId === 'string' && validSession(eventId)
+        ? digest(['event', eventId]) : digest(['prompt', hook.prompt]);
+      store.resetBinding(scope, source, requestKey);
       if (hasPending) clearPending(pending);
       if (!start) return '';
     }

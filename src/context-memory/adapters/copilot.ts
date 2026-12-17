@@ -55,7 +55,8 @@ export function formatCopilotHook(event: string, context: string): string {
 
 export function isCopilotResumeStart(input: unknown): boolean {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return false;
-  return (input as Record<string, unknown>).source === 'resume';
+  const data = input as Record<string, unknown>;
+  return data.source === 'resume' && !('initial_prompt' in data || 'initialPrompt' in data);
 }
 
 export function copilotAgent(node: string, cli: string): string {

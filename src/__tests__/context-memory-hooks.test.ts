@@ -100,8 +100,8 @@ describe('ContextMemory resume hooks', () => {
     const scope = { repoId: ws.repoId, worktreeId: ws.worktreeId, branch: ws.branch };
     const source = { client, sessionId: 'new-root' };
     const store = new ContextMemoryStore(home);
-    const prompt = (prompt: string) => handleHook(client, 'UserPromptSubmit',
-      { hook_event_name: 'UserPromptSubmit', session_id: source.sessionId, cwd: repo, prompt }, home);
+    const prompt = (prompt: string, eventId?: string) => handleHook(client, 'UserPromptSubmit',
+      { hook_event_name: 'UserPromptSubmit', session_id: source.sessionId, cwd: repo, prompt, event_id: eventId }, home);
     const edit = (id: string) => handleHook(client, 'PostToolUse',
       { hook_event_name: 'PostToolUse', session_id: source.sessionId, cwd: repo, tool_name: 'Edit',
         tool_use_id: id, tool_input: { file_path: 'new.ts' } }, home);
@@ -120,7 +120,16 @@ describe('ContextMemory resume hooks', () => {
       expect(fresh.provisional).toBe(true);
       expect(fresh.id).not.toBe(old.id);
       expect(store.getRecovery(scope, old.id)).toEqual([]);
+      prompt('New task: handle a separate issue.');
+      edit('after-replay');
+      expect(store.getBinding(scope, source)?.id).toBe(fresh.id);
       expect(service.start(scope, { goal: 'Separate issue' }, source, {}).id).toBe(fresh.id);
+      prompt('New task: handle a separate issue.', 'separate-event');
+      expect(store.getBinding(scope, source)).toBeUndefined();
+      edit('another-task');
+      const another = store.getBinding(scope, source)!;
+      prompt('New task: handle a separate issue.', 'separate-event');
+      expect(store.getBinding(scope, source)?.id).toBe(another.id);
     } finally { store.close(); rmSync(tmp, { recursive: true, force: true }); }
   });
   it('records only bounded paths for bound sessions and clears them on checkpoint', () => {
