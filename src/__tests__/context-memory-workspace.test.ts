@@ -32,10 +32,21 @@ describe('context-memory workspace', () => {
     expect(() => enrollWorkspace(repo, path.join(repo, 'private'))).toThrow();
   });
 
-  it('explains how to continue when setup starts outside a Git worktree', () => {
+  it('enrolls a folder without Git and resolves its subfolders without mixing projects', () => {
     const outside = path.join(temp, 'outside');
     fs.mkdirSync(outside);
-    expect(() => inspectWorkspace(outside)).toThrow('Run setup from inside the Git project you want to configure');
+    const sub = path.join(outside, 'src');
+    fs.mkdirSync(sub);
+    const first = enrollWorkspace(outside, home);
+    const child = inspectWorkspace(sub, [], home);
+    expect(child.root).toBe(fs.realpathSync(outside));
+    expect(child.repoId).toBe(first.repoId);
+    expect(child.branch).toBe('(folder)');
+    expect(() => assertEnrolled(child, home)).not.toThrow();
+    expect(inspectWorkspace(repo, [], home).repoId).not.toBe(first.repoId);
+    const other = path.join(temp, 'other');
+    fs.mkdirSync(other);
+    expect(() => assertEnrolled(inspectWorkspace(other, [], home), home)).toThrow();
   });
 
   it('shares enrollment across worktrees and equivalent remote URLs', () => {

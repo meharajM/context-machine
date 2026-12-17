@@ -2,7 +2,7 @@
 
 Save a coding checkpoint in Codex and continue in OpenCode across Git worktrees. Requires Git, npm and Node.js 24+ on macOS or Linux.
 
-Run from inside the Git project where you want memory. Setup finds the repository root when started from a subfolder. For a new project, run `git init` first; do not run setup from the installed npm package directory.
+Run from the folder where you want memory. In a Git project, setup finds the repository root from any subfolder. Without Git, setup uses the current folder as the project root. Run setup there once, then use its subfolders normally.
 
 ```sh
 npx --yes @mhrj/context-machine setup

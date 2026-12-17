@@ -124,7 +124,7 @@ async function main() {
     console.log('context-machine-memory enroll|start|checkpoint|bound|preview [id]|history id|rules|guidance|review id|team-draft id decision-id|observations id|resume [id]|list|search|finish id|forget id|migrate [--legacy-home PATH]|setup|doctor|uninstall --client codex|claude|copilot|opencode');
     return;
   }
-  const workspace = inspectWorkspace(process.cwd());
+  const workspace = inspectWorkspace(process.cwd(), [], home);
   assertEnrolled(workspace, home);
   const scope = { repoId: workspace.repoId, repoName: workspace.repoName, worktreeId: workspace.worktreeId, worktreeName: workspace.worktreeName,
     branch: workspace.branch === '(detached)' ? '(detached):' + workspace.head : workspace.branch };
@@ -139,7 +139,7 @@ async function main() {
     switch (command) {
       case 'start': {
         const input = validateDelta(readInput());
-        const observed = inspectWorkspace(process.cwd(), input.paths || []);
+        const observed = inspectWorkspace(process.cwd(), input.paths || [], home);
         const task = service.start(scope, input, source, observed.fingerprint);
         result = { id: task.id, revision: task.revision };
         break;
@@ -149,7 +149,7 @@ async function main() {
         const current = store.getTask(scope, input.id);
         if (!current) throw new Error('Task not found');
         const delta = validateDelta(input.delta);
-        const observed = inspectWorkspace(process.cwd(), delta.paths ?? current.snapshot.paths ?? []);
+        const observed = inspectWorkspace(process.cwd(), delta.paths ?? current.snapshot.paths ?? [], home);
         const task = service.checkpoint(scope, input.id, input.revision, input.eventId || randomUUID(), delta, source, observed.fingerprint, input.proposals ?? [], input.acknowledged ?? []);
         result = { id: task.id, revision: task.revision };
         break;
@@ -159,7 +159,7 @@ async function main() {
         const task = service.bound(scope, source);
         if (task) {
           const paths = [...new Set([...(task.snapshot.paths ?? []), ...store.getRecovery(scope, task.id)])].slice(0, 12);
-          const observed = inspectWorkspace(process.cwd(), paths);
+          const observed = inspectWorkspace(process.cwd(), paths, home);
           store.recordCheck(scope, source, input.name, input.result, observed.fingerprint, observed.head);
         }
         result = { recorded: !!task };
@@ -206,7 +206,7 @@ async function main() {
       case 'preview': {
         const task = id ? store.getTask(scope, id) : service.bound(scope, source);
         if (!task) throw new Error('Task unavailable');
-        result = renderCurrentBrief(task, store, process.cwd());
+        result = renderCurrentBrief(task, store, process.cwd(), home);
         break;
       }
       case 'review': {
@@ -249,7 +249,7 @@ async function main() {
         const selection = service.resume(scope, source, id);
         if (!selection.task) { result = selection; break; }
         const task = selection.task;
-        result = renderCurrentBrief(task, store, process.cwd());
+        result = renderCurrentBrief(task, store, process.cwd(), home);
         break;
       }
       case 'search':

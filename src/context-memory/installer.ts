@@ -130,7 +130,7 @@ export function detectAgents(): Record<Client, string[]> {
 
 export async function setupWizard(cli: string, home: string, yes: boolean, dryRun: boolean): Promise<void> {
   if (process.platform === 'win32') throw new Error('Project hooks currently require macOS or Linux');
-  const workspace = inspectWorkspace(process.cwd());
+  const workspace = inspectWorkspace(process.cwd(), [], home);
   const found = detectAgents();
   const detected = clients.filter(client => found[client].length);
   console.log('Context Machine setup for ' + workspace.repoName);

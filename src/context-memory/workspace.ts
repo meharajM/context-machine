@@ -85,13 +85,25 @@ export function fingerprintFile(root: string, file: string): string | null {
   } catch { return null; }
 }
 
-export function inspectWorkspace(cwd: string, paths: string[] = []): Workspace {
+export function inspectWorkspace(cwd: string, paths: string[] = [], home = process.env.CONTEXT_MEMORY_HOME || path.join(os.homedir(), '.context-machine-memory')): Workspace {
   const real = fs.realpathSync(cwd);
   const top = optionalGit(real, ['rev-parse', '--show-toplevel']);
+  if (paths.length > 12) throw new Error('Too many paths');
   if (!top) {
     try { git(real, ['--version']); }
     catch { throw new Error('Git could not be run. Install Git and ensure it is available on PATH.'); }
-    throw new Error('No Git worktree found from the current directory. Run setup from inside the Git project you want to configure. If this folder is a new project, run `git init` first.');
+    const enrolled = readEnrollments(path.resolve(home));
+    let root = real;
+    for (let parent = real; ; parent = path.dirname(parent)) {
+      if (enrolled.includes(hash('folder:' + parent))) { root = parent; break; }
+      if (parent === path.dirname(parent)) break;
+    }
+    const repoId = hash('folder:' + root);
+    const fingerprint: Record<string, string | null> = Object.create(null);
+    for (const file of paths) fingerprint[file] = fingerprintFile(root, file);
+    return { repoId, legacyRepoId: repoId, repoName: path.basename(root).replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 100),
+      worktreeId: hash(root), worktreeName: path.basename(root).replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 100),
+      root, branch: '(folder)', head: null, fingerprint };
   }
   const root = fs.realpathSync(top);
   const common = git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
@@ -99,7 +111,6 @@ export function inspectWorkspace(cwd: string, paths: string[] = []): Workspace {
   const worktreeId = hash(root);
   const branch = optionalGit(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']) ?? '(detached)';
   const head = optionalGit(root, ['rev-parse', '--verify', 'HEAD']);
-  if (paths.length > 12) throw new Error('Too many paths');
   const fingerprint: Record<string, string | null> = Object.create(null);
   for (const file of paths) fingerprint[file] = fingerprintFile(root, file);
   return { ...identity, worktreeId, worktreeName: path.basename(root).replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 100),
@@ -179,7 +190,7 @@ function readEnrollments(home: string): string[] {
 }
 
 export function enrollWorkspace(cwd: string, home: string): Workspace {
-  const workspace = inspectWorkspace(cwd);
+  const workspace = inspectWorkspace(cwd, [], home);
   assertPrivateHome(home, workspace.root);
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   if (fs.lstatSync(home).isSymbolicLink()) throw new Error('Unsafe Context Machine Memory home');

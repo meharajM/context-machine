@@ -90,8 +90,8 @@ export function renderStartupRules(scope: Scope, store: ContextMemoryStore, root
   return renderProjectRules(applicableRules(scope, store, root, cwd), hasPathRules);
 }
 
-export function renderCurrentBrief(task: Task, store: ContextMemoryStore, cwd: string): string {
-  const current = inspectWorkspace(cwd, task.snapshot.paths ?? []);
+export function renderCurrentBrief(task: Task, store: ContextMemoryStore, cwd: string, home?: string): string {
+  const current = inspectWorkspace(cwd, task.snapshot.paths ?? [], home);
   const previous = task.fingerprint as Record<string, string | null> | null;
   const drift = Object.keys(current.fingerprint).filter(p => !previous || current.fingerprint[p] !== previous[p]);
   const observations = store.observations(task.scope, task.id);

@@ -112,7 +112,7 @@ For a reusable accepted decision with a reason, `team-draft TASK_ID DECISION_ID`
 
 ## Project instructions across branches
 
-The normalized `origin` remote identifies the project across local clones and worktrees. Without a usable remote, the Git common directory identifies the project. Existing directory-based records are adopted when the original checkout is opened. Changing the remote changes the project identity. Enroll once with `context-machine-memory enroll`.
+The normalized `origin` remote identifies the project across local clones and worktrees. Without a usable remote, the Git common directory identifies the project. For a folder outside Git, setup uses the absolute folder path as its identity and resolves enrolled subfolders to that root. Moving the folder or initializing Git changes its identity, so existing folder memory will not automatically appear under the new identity. Existing directory-based Git records are adopted when the original checkout is opened. Changing the remote changes the project identity. Enroll once with `context-machine-memory enroll`.
 
 Use `context-machine-memory rules` to see active and pending instructions, their scope and their source branch and worktree. Instructions are project-wide by default. Agents can explicitly scope an instruction to a branch, worktree, task or repository-relative path. Path rules should be checked for the target file before editing.
 

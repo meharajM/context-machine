@@ -20,7 +20,7 @@ The agent can compare that brief with the current files. If several tasks are op
 
 ## Install local memory
 
-Use Git, npm and Node.js 24+ on macOS or Linux. Run this from inside the Git project where you want memory; setup finds the repository root from subfolders. If this is a new project, run `git init` first. Do not run setup from the installed npm package directory.
+Use Git, npm and Node.js 24+ on macOS or Linux. Run this from the project folder where you want memory. Git projects resolve to their repository root from subfolders. For a folder without Git, run setup at the intended project root once.
 
 ```sh
 npx --yes @mhrj/context-machine setup
