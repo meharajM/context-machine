@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { dirname, join, relative, isAbsolute } from 'node:path';
+import { dirname, join, relative, isAbsolute, win32 } from 'node:path';
 
 const node = '__CONTEXT_MEMORY_NODE__';
 const cli = '__CONTEXT_MEMORY_CLI__';
@@ -171,8 +171,9 @@ export default {
       if (!redactText || event.status !== 'completed' || event.agent === 'context-machine-memory') return;
       const state = children.get(event.sessionID);
       if (!state || state.status === 'disabled' || state.status === 'failed') return;
-      const command = event.tool === 'shell' && typeof event.input?.command === 'string' ? event.input.command.trim() : '';
-      const name = /^(node --test|npm test|npm run test|pnpm test|pnpm run test|yarn test|bun test)(?:\s+[\w./-]+)*$/.exec(command)?.[1];
+      const command = event.tool === 'shell' && typeof event.input?.command === 'string' ? event.input.command : '';
+      const name = /[\r\n]/.test(command) ? undefined :
+        /^[ \t]*(node --test|npm test|npm run test|pnpm test|pnpm run test|yarn test|bun test)(?:[ \t]+[\w./-]+)*[ \t]*$/.exec(command)?.[1];
       const exit = event.result?.output?.exitCode;
       if (name && Number.isSafeInteger(exit)) {
         const result = exit === 0 ? 'passed' : 'failed';
@@ -186,7 +187,7 @@ export default {
         : ['write', 'edit'].includes(event.tool) ? [event.input?.path] : [];
       const safe = [...new Set(files)].filter(file => typeof file === 'string' && file.length <= 4096)
         .map(file => isAbsolute(file) ? relative(directory, file) : file)
-        .filter(file => redactText(file) === file && file.length > 0 && file.length <= 300 && !file.split('/').some(part =>
+        .filter(file => !win32.isAbsolute(file) && redactText(file) === file && file.length > 0 && file.length <= 300 && !file.split('/').some(part =>
           !part || part === '.' || part === '..' || /^(?:\.env(?:\..*)?|\.git|.*\.(?:pem|key|p12|pfx))$/i.test(part)) && !/[\\\x00-\x1f]/.test(file))
         .slice(0, 12);
       if (state) {

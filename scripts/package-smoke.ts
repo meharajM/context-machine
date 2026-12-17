@@ -134,6 +134,7 @@ async function smokePackedCli(cwd: string, tmpDir: string) {
       input: { patchText: [
         '*** Begin Patch', '*** Update File: ' + process.argv[1], '*** Update File: .env.local',
         '*** Update File: keys/client.pem', '*** Update File: /outside/private.ts',
+        '*** Update File: C:/Users/name/private.ts',
         '*** Update File: src/sk-contextmachinesmokecanary.ts', '+sk-contextmachinesmokecanary',
         '*** End Patch',
       ].join('\\n') },
@@ -143,12 +144,17 @@ async function smokePackedCli(cwd: string, tmpDir: string) {
       input: { command: 'npm run test /outside/private.ts keys/app.key .env.local' },
       result: { output: { exitCode: 0 } },
     });
+    await hooks['execute.after']({
+      sessionID: 'package-smoke', status: 'completed', tool: 'shell',
+      input: { command: 'npm test\\necho done' },
+      result: { output: { exitCode: 0 } },
+    });
     `, safePath,
   ], { cwd: repo, env });
   await emitTools('src/safe.ts');
   const assertObservations = () => {
     const output = run(cli, ['observations', id]);
-    assert.doesNotMatch(output, /\/outside\/private\.ts|keys\/app\.key|\.env\.local/);
+    assert.doesNotMatch(output, /\/outside\/private\.ts|C:\/Users\/name\/private\.ts|keys\/app\.key|\.env\.local/);
     const records = JSON.parse(output) as { kind: string; payload: Record<string, string> }[];
     assert.equal(records.length, 2);
     const file = records.find(record => record.kind === 'file_changed');
