@@ -53,16 +53,32 @@ it('preserves OpenCode JSONC comments and unrelated settings through install and
   const f = fixture();
   try {
     const file = path.join(f.root, 'opencode.jsonc');
-    fs.writeFileSync(file, '{\n  // keep comment\n  "model": "local/model",\n  "mcp": { "servers": {}, },\n}\n');
+    fs.writeFileSync(file, '{\n  // keep comment\n  "model": "local/model",\n  "mcp": { "other": { "type": "local", "command": ["other"] } },\n}\n');
     installAgentComponents(f.options('opencode'));
     const installed = fs.readFileSync(file, 'utf8');
     expect(installed).toContain('// keep comment');
-    expect(parse(installed).mcp.servers.contextengine.command).toEqual(['npx', '-y', '@mhrj/contextengine-mcp']);
+    expect(parse(installed).mcp.contextengine.command).toEqual(['npx', '-y', '@mhrj/contextengine-mcp']);
     uninstallAgentComponents(f.options('opencode'));
     const removed = fs.readFileSync(file, 'utf8');
     expect(removed).toContain('// keep comment');
     expect(parse(removed).model).toBe('local/model');
-    expect(parse(removed).mcp.servers.contextengine).toBeUndefined();
+    expect(parse(removed).mcp.contextengine).toBeUndefined();
+    expect(parse(removed).mcp.other.command).toEqual(['other']);
+  } finally { fs.rmSync(f.root, { recursive: true, force: true }); }
+});
+
+it('preserves user changes to a generated config after repeated setup', () => {
+  const f = fixture();
+  try {
+    installAgentComponents(f.options('opencode'));
+    const file = path.join(f.root, 'opencode.jsonc');
+    const config = parse(fs.readFileSync(file, 'utf8'));
+    config.model = 'local/model';
+    fs.writeFileSync(file, JSON.stringify(config));
+    installAgentComponents(f.options('opencode'));
+    expect(doctorAgentComponents(f.options('opencode')).ok).toBe(true);
+    uninstallAgentComponents(f.options('opencode'));
+    expect(parse(fs.readFileSync(file, 'utf8')).model).toBe('local/model');
   } finally { fs.rmSync(f.root, { recursive: true, force: true }); }
 });
 

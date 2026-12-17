@@ -140,7 +140,7 @@ function parseJsonConfig(source: string, strictJson: boolean): JsonObject {
 }
 
 function entryPath(client: ComponentClient): string[] {
-  if (client === 'opencode') return ['mcp', 'servers', 'contextengine'];
+  if (client === 'opencode') return ['mcp', 'contextengine'];
   return ['mcpServers', 'contextengine'];
 }
 
@@ -257,14 +257,15 @@ export function installAgentComponents(options: ComponentOptions): string[] {
   let content = source;
   let owned = state.mcp[relative]?.owned ?? false;
   let fileCreated = state.mcp[relative]?.fileCreated ?? !fs.existsSync(file);
+  if (state.mcp[relative] && hash(source) !== state.mcp[relative].contentHash) fileCreated = false;
   if (options.client === 'codex') {
     const result = addCodex(source);
     content = result.text;
     owned = state.mcp[relative]?.owned ?? result.owned;
   } else {
     const config = parseJsonConfig(source, options.client !== 'opencode');
-    const current = at(config, pathKeys);
     const record = state.mcp[relative];
+    const current = at(config, pathKeys);
     if (current !== undefined) {
       if (!equivalent(options.client, current)) throw new Error('A different contextengine MCP server is already configured in ' + relative);
       if (record?.owned && hash(JSON.stringify(current)) !== record.entryHash)
@@ -283,7 +284,7 @@ export function installAgentComponents(options: ComponentOptions): string[] {
   const record = state.mcp[relative] ?? { clients: [], owned, entryHash: '', contentHash: '', fileCreated };
   record.clients = [...new Set([...record.clients, options.client])];
   record.owned ||= owned;
-  record.fileCreated ||= fileCreated;
+  record.fileCreated = fileCreated;
   if (record.owned) record.entryHash = hash(options.client === 'codex'
     ? expectedCodexBlock() : JSON.stringify(entryFor(options.client)));
   record.contentHash = hash(content);
