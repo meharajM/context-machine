@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -10,9 +11,13 @@ test('native hooks resume, launch once with permission, and queue path-only upda
     const cli = path.join(root, 'cli.cjs');
     const log = path.join(root, 'calls');
     fs.writeFileSync(cli, `const fs = require('node:fs'); let input = ''; process.stdin.on('data', x => input += x); process.stdin.on('end', () => { if (!input) { console.log('[]'); return; } fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(JSON.parse(input)) + '\\n'); if (process.argv.at(-1) === 'UserPromptSubmit') console.log(JSON.stringify({hookSpecificOutput:{additionalContext:'stored brief'}})); });`);
-    fs.writeFileSync(path.join(root, 'redact.js'), 'exports.redactText = text => text;');
+    const redactor = 'export const redactText = text => text;';
+    fs.writeFileSync(path.join(root, 'redact.js'), redactor);
+    const redactorSha256 = createHash('sha256').update(redactor).digest('hex');
     const template = fs.readFileSync(path.resolve('integrations/opencode/context-memory.js'), 'utf8')
-      .replace("'__CONTEXT_MEMORY_NODE__'", JSON.stringify(process.execPath)).replace("'__CONTEXT_MEMORY_CLI__'", JSON.stringify(cli));
+      .replace("'__CONTEXT_MEMORY_NODE__'", JSON.stringify(process.execPath))
+      .replace("'__CONTEXT_MEMORY_CLI__'", JSON.stringify(cli))
+      .replace('__CONTEXT_MEMORY_REDACTOR_SHA256__', redactorSha256);
     const plugin = path.join(root, 'plugin.mjs');
     fs.writeFileSync(plugin, template);
     const { default: memoryPlugin } = await import(pathToFileURL(plugin).href);

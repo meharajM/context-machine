@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { execFile, execFileSync } from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
@@ -98,6 +99,8 @@ async function smokePackedCli(cwd: string, tmpDir: string) {
   assert.equal(JSON.parse(run(launcher, doctor)).memory.ok, true);
 
   const companion = await fs.readFile(redactor);
+  const runtimeManifest = path.resolve(path.dirname(cli), '../../package.json');
+  const originalManifest = await fs.readFile(runtimeManifest, 'utf8');
   await fs.writeFile(redactor, 'export const redactText = text => text;');
   assert.throws(() => run(launcher, doctor), /Invalid runtime redactor/);
   assert.throws(() => run(cli, doctor), /Invalid runtime redactor/);
@@ -142,6 +145,19 @@ async function smokePackedCli(cwd: string, tmpDir: string) {
     .map(({ kind, payload }: { kind: string; payload: object }) => ({ kind, payload }));
   const expected = [{ kind: 'file_changed', payload: { path: 'src/safe.ts' } }];
   assert.deepEqual(observations(), expected);
+
+  const sentinel = path.join(root, 'redactor-executed');
+  const tampered = `import { writeFileSync } from 'node:fs';
+writeFileSync(${JSON.stringify(sentinel)}, 'tampered');
+export const redactText = text => text;`;
+  await fs.writeFile(redactor, tampered);
+  await fs.writeFile(runtimeManifest, JSON.stringify({ ...JSON.parse(originalManifest),
+    redactorSha256: createHash('sha256').update(tampered).digest('hex') }));
+  assert.throws(() => run(cli, doctor), /Runtime content does not match its installation directory/);
+  await emitEdit('src/tampered.ts');
+  await assert.rejects(fs.access(sentinel), { code: 'ENOENT' });
+  assert.deepEqual(observations(), expected);
+  await fs.writeFile(runtimeManifest, originalManifest);
   await fs.unlink(redactor);
   assert.throws(() => run(cli, doctor), /Missing runtime redactor/);
   await emitEdit('src/fail-closed.ts');

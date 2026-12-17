@@ -12,13 +12,20 @@ function files(options: Options) {
   if (!path.isAbsolute(options.node) || !path.isAbsolute(options.cli) || !path.isAbsolute(options.skill) ||
       !fs.existsSync(options.node) || !fs.existsSync(options.cli)) throw new Error('Invalid Context Machine Memory paths');
   const templates = path.resolve(path.dirname(options.skill), '../..', 'integrations/opencode');
-  const plugin = fs.readFileSync(path.join(templates, 'context-memory.js'), 'utf8')
-    .replace("'__CONTEXT_MEMORY_NODE__'", JSON.stringify(options.node))
-    .replace("'__CONTEXT_MEMORY_CLI__'", JSON.stringify(options.cli));
+  let plugin = fs.readFileSync(path.join(templates, 'context-memory.js'), 'utf8');
+  const redactorPlaceholder = '__CONTEXT_MEMORY_REDACTOR_SHA256__';
+  if (plugin.includes(redactorPlaceholder)) {
+    try {
+      const redactor = fs.readFileSync(path.join(path.dirname(options.cli), 'redact.js'));
+      plugin = plugin.replace(redactorPlaceholder, createHash('sha256').update(redactor).digest('hex'));
+    } catch { /* A source checkout without a built redactor leaves capture disabled. */ }
+  }
   const quote = (s: string) => "'" + s.replace(/'/g, "'\\''") + "'";
   const command = [options.node, options.cli].map(quote).join(' ');
   const content: Record<string, string> = {
-    '.opencode/plugins/context-machine-memory.js': plugin,
+    '.opencode/plugins/context-machine-memory.js': plugin
+      .replace("'__CONTEXT_MEMORY_NODE__'", JSON.stringify(options.node))
+      .replace("'__CONTEXT_MEMORY_CLI__'", JSON.stringify(options.cli)),
     '.opencode/agents/context-machine-memory.md': fs.readFileSync(path.join(templates, 'context-machine-memory.md'), 'utf8').replace('__CONTEXT_MEMORY_COMMAND__', command),
     '.opencode/skills/context-machine-memory/SKILL.md': installedSkill(options),
   };

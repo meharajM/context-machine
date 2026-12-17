@@ -32,6 +32,14 @@ it('uses a canonical runtime path when the home directory is a symlink', () => {
     fs.writeFileSync(redactor, 'changed');
     expect(() => installRuntime(path.join(pkg, 'build/context-memory/cli.js'), false))
       .toThrow('Invalid runtime redactor (redact.js)');
+    const installedManifest = path.resolve(path.dirname(installed), '../../package.json');
+    const manifest = fs.readFileSync(installedManifest, 'utf8');
+    fs.writeFileSync(installedManifest, JSON.stringify({
+      ...JSON.parse(manifest),
+      redactorSha256: createHash('sha256').update('changed').digest('hex'),
+    }));
+    expect(() => installRuntime(installed, false)).toThrow('Runtime content does not match its installation directory');
+    fs.writeFileSync(installedManifest, manifest);
     fs.unlinkSync(redactor);
     expect(() => installRuntime(installed, false)).toThrow('Missing runtime redactor (redact.js)');
   } finally {

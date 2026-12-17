@@ -1,19 +1,29 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { dirname, join, relative, isAbsolute } from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 const node = '__CONTEXT_MEMORY_NODE__';
 const cli = '__CONTEXT_MEMORY_CLI__';
+const redactorSha256 = '__CONTEXT_MEMORY_REDACTOR_SHA256__';
 const digest = text => createHash('sha256').update(text).digest('hex');
 const isNewTask = text => /^(?:new task\b|start (?:a )?new task\b|switch to (?:a )?new task\b)/i.test(text.trim());
 const isResume = text => /^(?:continue(?: where (?:i|we) left off| (?:the|my|our|this) (?:previous |last |same )?(?:task|work|project))?|resume(?: (?:my |the |our |this )?(?:previous |last |same )?(?:task|work|project))?|pick up where (?:i|we) left off)(?:[.!](?:\s|$)|\s*$)/i.test(text.trim());
 
+async function loadRedactor() {
+  try {
+    const bytes = await readFile(join(dirname(cli), 'redact.js'));
+    if (digest(bytes) !== redactorSha256) return;
+    // Import the verified bytes so replacing the file after the read cannot change what runs.
+    const { redactText } = await import('data:text/javascript;base64,' + bytes.toString('base64'));
+    if (typeof redactText === 'function') return redactText;
+  } catch { /* Capture requires the verified companion. */ }
+}
+
 export default {
   id: 'context-machine-memory',
   async setup(ctx) {
-    const { redactText } = await import(pathToFileURL(join(dirname(cli), 'redact.js')).href)
-      .catch(() => ({ redactText: () => '' }));
+    const redactText = await loadRedactor();
     const pending = new Map();
     const children = new Map();
     const seen = new Map();
@@ -137,7 +147,7 @@ export default {
       }
     });
     const flush = async state => {
-      if (children.get(state.session) !== state || state.status !== 'ready' || !state.id || (!state.paths.size && !state.checks.size)) return;
+      if (!redactText || children.get(state.session) !== state || state.status !== 'ready' || !state.id || (!state.paths.size && !state.checks.size)) return;
       const paths = [...state.paths].filter(p => redactText(p) === p);
       const checks = [];
       state.paths.clear();
@@ -158,7 +168,7 @@ export default {
       void flush(state);
     });
     await ctx.tool.hook('execute.after', async event => {
-      if (event.status !== 'completed' || event.agent === 'context-machine-memory') return;
+      if (!redactText || event.status !== 'completed' || event.agent === 'context-machine-memory') return;
       const state = children.get(event.sessionID);
       if (!state || state.status === 'disabled' || state.status === 'failed') return;
       const command = event.tool === 'shell' && typeof event.input?.command === 'string' ? event.input.command.trim() : '';

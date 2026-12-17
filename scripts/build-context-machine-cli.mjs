@@ -23,7 +23,10 @@ for (const file of ['skills/context-machine-memory/SKILL.md', 'integrations/open
   'integrations/opencode/context-machine-memory.md', 'LICENSE']) {
   const target = path.join(dist, file);
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.copyFileSync(path.join(root, file), target);
+  const source = path.join(root, file);
+  if (file === 'integrations/opencode/context-memory.js') {
+    fs.writeFileSync(target, fs.readFileSync(source, 'utf8').replace('__CONTEXT_MEMORY_REDACTOR_SHA256__', redactorSha256));
+  } else fs.copyFileSync(source, target);
 }
 for (const skill of ['contextengine', 'team-project-memory', 'team-memory-search', 'team-memory-capture', 'team-memory-maintenance']) {
   const source = skill === 'contextengine' ? path.join(root, 'skills', skill) :

@@ -33,7 +33,7 @@ function runtimeFiles(root: string): string[] {
   return files;
 }
 
-export class RuntimeRedactorError extends Error {}
+export class RuntimeIntegrityError extends Error {}
 
 function readRuntimeRedactor(file: string, checksum: unknown): Buffer {
   try {
@@ -42,29 +42,34 @@ function readRuntimeRedactor(file: string, checksum: unknown): Buffer {
       if (createHash('sha256').update(content).digest('hex') === checksum) return content;
     }
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new RuntimeRedactorError('Missing runtime redactor (redact.js)');
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new RuntimeIntegrityError('Missing runtime redactor (redact.js)');
   }
-  throw new RuntimeRedactorError('Invalid runtime redactor (redact.js)');
+  throw new RuntimeIntegrityError('Invalid runtime redactor (redact.js)');
 }
 
 // Hooks need a durable path after npx removes its cache.
 export function installRuntime(cli: string, create = true): string {
   const root = path.resolve(path.dirname(cli), '../..');
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-  if (manifest.name !== '@mhrj/context-machine' || !manifest.contextMachineRuntime) return cli;
+  const base = path.join(os.homedir(), '.context-machine-cli');
+  const installedRoot = fs.realpathSync(root);
+  const isInstalled = fs.existsSync(base) && path.dirname(installedRoot) === fs.realpathSync(base);
+  if (!isInstalled && (manifest.name !== '@mhrj/context-machine' || !manifest.contextMachineRuntime)) return cli;
   const files = runtimeFiles(root).map(file => {
     const target = path.join(root, file);
     return [file, file === runtimeRedactor ? readRuntimeRedactor(target, manifest.redactorSha256) : fs.readFileSync(target)] as const;
   });
   const hash = createHash('sha256');
   for (const [file, content] of files) hash.update(file).update(content);
-  const base = path.join(os.homedir(), '.context-machine-cli');
+  const address = hash.digest('hex');
+  if (isInstalled && path.basename(installedRoot) !== address)
+    throw new RuntimeIntegrityError('Runtime content does not match its installation directory');
   if (!create && !fs.existsSync(base)) return cli;
   fs.mkdirSync(base, { recursive: true, mode: 0o700 });
   const stat = fs.lstatSync(base);
   if (!stat.isDirectory() || stat.isSymbolicLink() || (stat.mode & 0o077) !== 0 ||
       (process.getuid && stat.uid !== process.getuid())) throw new Error('CLI directory must be private and owned by you');
-  const destination = path.join(base, hash.digest('hex'));
+  const destination = path.join(base, address);
   if (!fs.existsSync(destination)) {
     if (!create) return cli;
     const staging = fs.mkdtempSync(path.join(base, 'install-'));

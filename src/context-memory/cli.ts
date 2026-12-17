@@ -18,7 +18,7 @@ import { redactText } from './redact.js';
 import { assertEnrolled, enrollWorkspace, inspectWorkspace } from './workspace.js';
 import { assertPrivateHome } from './workspace.js';
 import { legacyMemoryHome, migrateLegacyMemoryHome } from './migration.js';
-import { installRuntime, RuntimeRedactorError, setupWizard } from './installer.js';
+import { installRuntime, RuntimeIntegrityError, setupWizard } from './installer.js';
 import { doctorAgentComponents, installAgentComponents, uninstallAgentComponents, type ComponentClient } from './components.js';
 
 function readInput(limit = 8192): Record<string, any> {
@@ -59,7 +59,7 @@ async function main() {
     let installed: string;
     try { installed = installRuntime(cli, command !== 'doctor'); }
     catch (error) {
-      if (command !== 'doctor' || !(error instanceof RuntimeRedactorError)) throw error;
+      if (command !== 'doctor' || !(error instanceof RuntimeIntegrityError)) throw error;
       console.error(error.message);
       process.exitCode = 1;
       return;
