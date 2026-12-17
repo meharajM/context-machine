@@ -226,3 +226,26 @@ it('keeps the recovery action until a real goal is supplied', () => {
     expect(saved.snapshot.next).toBe('Inspect the changed files and ask the user what goal to save.');
   }
 });
+
+it('pauses ambiguous capture across connections until selection or a new task', () => {
+  root = mkdtempSync(join(tmpdir(), 'context-memory-store-'));
+  store = new ContextMemoryStore(root);
+  const first = store.createTask(scope, { goal: 'First' }, source, null);
+  const second = store.createTask(scope, { goal: 'Second' }, other, null);
+  const fresh = { client: 'codex', sessionId: 'fresh' };
+  expect(store.resume(scope, fresh).choices).toHaveLength(2);
+  const writer = new ContextMemoryStore(root);
+  try {
+    writer.recordRecovery(scope, fresh, ['ignored.ts'], 'ambiguous');
+    expect(writer.getBinding(scope, fresh)).toBeUndefined();
+    expect(writer.observations(scope, first.id)).toHaveLength(0);
+    expect(writer.observations(scope, second.id)).toHaveLength(0);
+    writer.resume(scope, fresh, first.id);
+    writer.recordRecovery(scope, fresh, ['selected.ts'], 'selected');
+    expect(writer.observations(scope, first.id)).toHaveLength(1);
+    writer.resetBinding(scope, fresh);
+    writer.recordRecovery(scope, fresh, ['new.ts'], 'new');
+    expect(writer.getBinding(scope, fresh)?.provisional).toBe(true);
+    expect(writer.getBinding(scope, fresh)?.id).not.toBe(first.id);
+  } finally { writer.close(); }
+});

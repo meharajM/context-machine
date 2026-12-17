@@ -80,7 +80,7 @@ export class ContextMemoryStore {
       this.db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=2000; PRAGMA journal_mode=WAL;');
       this.transaction(() => {
         const version = this.db.prepare('PRAGMA user_version').get() as { user_version: number };
-        if (version.user_version > 5) throw new Error('Unsupported Context Machine Memory database version');
+        if (version.user_version > 6) throw new Error('Unsupported Context Machine Memory database version');
         if (version.user_version === 0) this.db.exec(`
           CREATE TABLE tasks (id TEXT PRIMARY KEY, scope TEXT NOT NULL, body TEXT NOT NULL);
           CREATE INDEX tasks_scope ON tasks(scope);
@@ -142,6 +142,11 @@ export class ContextMemoryStore {
           for (const binding of bindings) update.run(randomUUID(), binding.rowid);
           this.db.exec('CREATE INDEX events_event ON events(event); PRAGMA user_version=5');
         }
+        if (version.user_version < 6) this.db.exec(`
+          CREATE TABLE IF NOT EXISTS capture_pauses (scope TEXT NOT NULL, client TEXT NOT NULL, session TEXT NOT NULL,
+            PRIMARY KEY(scope,client,session));
+          PRAGMA user_version=6;
+        `);
       });
     } catch (error) {
       db?.close();
@@ -196,6 +201,16 @@ export class ContextMemoryStore {
           .run(next, binding.client, binding.session, binding.task, randomUUID());
         this.db.prepare('DELETE FROM bindings WHERE scope=? AND client=? AND session=?')
           .run(binding.scope, binding.client, binding.session);
+      }
+      const pauses = this.db.prepare('SELECT scope,client,session FROM capture_pauses').all() as
+        { scope: string; client: string; session: string }[];
+      for (const pause of pauses) {
+        const parts = JSON.parse(pause.scope) as string[];
+        if (parts[0] !== previous) continue;
+        this.db.prepare('INSERT OR IGNORE INTO capture_pauses(scope,client,session) VALUES(?,?,?)')
+          .run(encode([current, ...parts.slice(1)]), pause.client, pause.session);
+        this.db.prepare('DELETE FROM capture_pauses WHERE scope=? AND client=? AND session=?')
+          .run(pause.scope, pause.client, pause.session);
       }
     });
   }
@@ -268,6 +283,8 @@ export class ContextMemoryStore {
     const safe = [...new Set(paths.filter(safeRelativePath))].slice(0, 12);
     if (!safe.length) return;
     this.transaction(() => {
+      if (this.db.prepare('SELECT 1 FROM capture_pauses WHERE scope=? AND client=? AND session=?')
+        .get(scopeKey(scope), source.client, source.sessionId)) return;
       const eventId = typeof eventOrCreate === 'string' ? eventOrCreate : undefined;
       const edits = safe.map(path => ({ path, id: observationId(scope, source, 'file_changed', path, eventId) }))
         .filter(edit => !eventId || !this.seenObservation(edit.id));
@@ -309,6 +326,17 @@ export class ContextMemoryStore {
     });
   }
 
+  resetBinding(scope: Scope, source: Source): void {
+    this.transaction(() => {
+      this.db.prepare('DELETE FROM bindings WHERE scope=? AND client=? AND session=?').run(scopeKey(scope), source.client, source.sessionId);
+      this.clearCapturePause(scope, source);
+    });
+  }
+
+  private clearCapturePause(scope: Scope, source: Source): void {
+    this.db.prepare('DELETE FROM capture_pauses WHERE scope=? AND client=? AND session=?').run(scopeKey(scope), source.client, source.sessionId);
+  }
+
   resume(scope: Scope, source: Source, id?: string): { task?: Task; choices?: Task[] } {
     return this.transaction(() => {
       const bound = this.getBinding(scope, source);
@@ -316,7 +344,11 @@ export class ContextMemoryStore {
       if (id && (!task || task.state === 'finished')) throw new Error('Task unavailable');
       if (!task || task.state === 'finished') {
         const choices = this.listTasks(scope).filter(t => t.state !== 'finished');
-        if (choices.length > 1) return { choices };
+        if (choices.length > 1) {
+          this.db.prepare('INSERT OR IGNORE INTO capture_pauses(scope,client,session) VALUES(?,?,?)')
+            .run(scopeKey(scope), source.client, source.sessionId);
+          return { choices };
+        }
         task = choices[0];
       }
       if (task && task.id !== bound?.id) this.bindTask(scope, task.id, source);
@@ -325,6 +357,7 @@ export class ContextMemoryStore {
   }
 
   private bindTask(scope: Scope, id: string, source: Source) {
+    this.clearCapturePause(scope, source);
     this.db.prepare(`INSERT INTO bindings(scope,client,session,task,generation) VALUES(?,?,?,?,?)
       ON CONFLICT(scope,client,session) DO UPDATE SET task=excluded.task,generation=excluded.generation
       WHERE bindings.task<>excluded.task`).run(scopeKey(scope), source.client, source.sessionId, id, randomUUID());
@@ -332,6 +365,7 @@ export class ContextMemoryStore {
 
   createTask(scope: Scope, snapshot: Snapshot, source: Source, fingerprint: unknown, newTask = false): Task {
     return this.transaction(() => {
+      this.clearCapturePause(scope, source);
       const task = !newTask && this.getBinding(scope, source);
       if (!task || !task.provisional || task.state === 'finished')
         return this.insertTask(scope, snapshot, source, fingerprint);
