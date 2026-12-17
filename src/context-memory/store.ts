@@ -80,7 +80,7 @@ export class ContextMemoryStore {
       this.db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=2000; PRAGMA journal_mode=WAL;');
       this.transaction(() => {
         const version = this.db.prepare('PRAGMA user_version').get() as { user_version: number };
-        if (version.user_version > 6) throw new Error('Unsupported Context Machine Memory database version');
+        if (version.user_version > 7) throw new Error('Unsupported Context Machine Memory database version');
         if (version.user_version === 0) this.db.exec(`
           CREATE TABLE tasks (id TEXT PRIMARY KEY, scope TEXT NOT NULL, body TEXT NOT NULL);
           CREATE INDEX tasks_scope ON tasks(scope);
@@ -147,6 +147,11 @@ export class ContextMemoryStore {
             PRIMARY KEY(scope,client,session));
           PRAGMA user_version=6;
         `);
+        if (version.user_version < 7) this.db.exec(`
+          CREATE TABLE IF NOT EXISTS binding_resets (scope TEXT NOT NULL, client TEXT NOT NULL, session TEXT NOT NULL,
+            request TEXT NOT NULL, PRIMARY KEY(scope,client,session,request));
+          PRAGMA user_version=7;
+        `);
       });
     } catch (error) {
       db?.close();
@@ -211,6 +216,16 @@ export class ContextMemoryStore {
           .run(encode([current, ...parts.slice(1)]), pause.client, pause.session);
         this.db.prepare('DELETE FROM capture_pauses WHERE scope=? AND client=? AND session=?')
           .run(pause.scope, pause.client, pause.session);
+      }
+      const resets = this.db.prepare('SELECT scope,client,session,request FROM binding_resets').all() as
+        { scope: string; client: string; session: string; request: string }[];
+      for (const reset of resets) {
+        const parts = JSON.parse(reset.scope) as string[];
+        if (parts[0] !== previous) continue;
+        this.db.prepare('INSERT OR IGNORE INTO binding_resets(scope,client,session,request) VALUES(?,?,?,?)')
+          .run(encode([current, ...parts.slice(1)]), reset.client, reset.session, reset.request);
+        this.db.prepare('DELETE FROM binding_resets WHERE scope=? AND client=? AND session=? AND request=?')
+          .run(reset.scope, reset.client, reset.session, reset.request);
       }
     });
   }
@@ -326,8 +341,18 @@ export class ContextMemoryStore {
     });
   }
 
-  resetBinding(scope: Scope, source: Source): void {
+  resetBinding(scope: Scope, source: Source, request?: string): void {
+    if (request !== undefined && !/^[a-f0-9]{64}$/.test(request)) throw new Error('Invalid reset handle');
     this.transaction(() => {
+      if (request) {
+        const key = scopeKey(scope);
+        const inserted = this.db.prepare('INSERT OR IGNORE INTO binding_resets(scope,client,session,request) VALUES(?,?,?,?)')
+          .run(key, source.client, source.sessionId, request);
+        if (!inserted.changes) return;
+        this.db.prepare(`DELETE FROM binding_resets WHERE rowid IN (SELECT rowid FROM binding_resets
+          WHERE scope=? AND client=? AND session=? ORDER BY rowid DESC LIMIT -1 OFFSET 32)`)
+          .run(key, source.client, source.sessionId);
+      }
       this.db.prepare('DELETE FROM bindings WHERE scope=? AND client=? AND session=?').run(scopeKey(scope), source.client, source.sessionId);
       this.clearCapturePause(scope, source);
     });

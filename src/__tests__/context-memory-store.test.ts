@@ -249,3 +249,18 @@ it('pauses ambiguous capture across connections until selection or a new task', 
     expect(writer.getBinding(scope, fresh)?.id).not.toBe(first.id);
   } finally { writer.close(); }
 });
+
+it('does not reset a new binding when a new-task request is replayed', () => {
+  root = mkdtempSync(join(tmpdir(), 'context-memory-store-'));
+  store = new ContextMemoryStore(root);
+  store.createTask(scope, { goal: 'Previous' }, source, null);
+  const request = 'a'.repeat(64);
+  store.resetBinding(scope, source, request);
+  store.recordRecovery(scope, source, ['a.ts'], 'first');
+  const task = store.getBinding(scope, source)!;
+  store.resetBinding(scope, source, request);
+  store.recordRecovery(scope, source, ['b.ts'], 'second');
+  expect(store.getBinding(scope, source)?.id).toBe(task.id);
+  expect(store.getRecovery(scope, task.id)).toEqual(['a.ts', 'b.ts']);
+  expect(store.listTasks(scope)).toHaveLength(2);
+});

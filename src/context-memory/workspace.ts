@@ -58,7 +58,7 @@ function repositoryIdentity(root: string, common: string): { repoId: string; rep
 
 export function safeRelativePath(file: string): boolean {
   return redactText(file) === file && file.length > 0 && file.length <= 300 && !file.includes('\\') &&
-    !path.isAbsolute(file) && !/[\x00-\x1f]/.test(file) &&
+    !path.isAbsolute(file) && !/^[a-z]:/i.test(file) && !/[\x00-\x1f]/.test(file) &&
     file.split('/').every(part => part !== '' && part !== '.' && part !== '..') &&
     !file.split('/').some(part => /^(?:\.env(?:\..*)?|\.git|.*\.(?:pem|key|p12|pfx))$/i.test(part));
 }

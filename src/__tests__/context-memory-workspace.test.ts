@@ -79,6 +79,7 @@ describe('context-memory workspace', () => {
     expect(before.fingerprint['file.ts']).not.toBe(after.fingerprint['file.ts']);
     expect(before.fingerprint.link).toBeNull();
     expect(safeRelativePath('../outside')).toBe(false);
+    expect(safeRelativePath('C:/Users/private.ts')).toBe(false);
     expect(safeRelativePath('.env.local')).toBe(false);
     expect(() => inspectWorkspace(repo, ['../outside'])).toThrow();
   });
