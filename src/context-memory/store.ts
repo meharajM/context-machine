@@ -341,20 +341,21 @@ export class ContextMemoryStore {
     });
   }
 
-  resetBinding(scope: Scope, source: Source, request?: string): void {
+  resetBinding(scope: Scope, source: Source, request?: string): boolean {
     if (request !== undefined && !/^[a-f0-9]{64}$/.test(request)) throw new Error('Invalid reset handle');
-    this.transaction(() => {
+    return this.transaction(() => {
       if (request) {
         const key = scopeKey(scope);
         const inserted = this.db.prepare('INSERT OR IGNORE INTO binding_resets(scope,client,session,request) VALUES(?,?,?,?)')
           .run(key, source.client, source.sessionId, request);
-        if (!inserted.changes) return;
+        if (!inserted.changes) return false;
         this.db.prepare(`DELETE FROM binding_resets WHERE rowid IN (SELECT rowid FROM binding_resets
           WHERE scope=? AND client=? AND session=? ORDER BY rowid DESC LIMIT -1 OFFSET 32)`)
           .run(key, source.client, source.sessionId);
       }
       this.db.prepare('DELETE FROM bindings WHERE scope=? AND client=? AND session=?').run(scopeKey(scope), source.client, source.sessionId);
       this.clearCapturePause(scope, source);
+      return true;
     });
   }
 
