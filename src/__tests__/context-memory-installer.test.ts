@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -14,16 +15,25 @@ it('uses a canonical runtime path when the home directory is a symlink', () => {
     fs.symlinkSync(home, link);
     process.env.HOME = link;
     const pkg = path.join(root, 'package');
-    const files = ['package.json', 'build/context-memory/cli.js', 'skills/context-machine-memory/SKILL.md',
+    const companion = 'build/context-memory/redact.js';
+    const redactorSha256 = createHash('sha256').update(companion).digest('hex');
+    const files = ['package.json', 'build/context-memory/cli.js', companion, 'skills/context-machine-memory/SKILL.md',
       'integrations/opencode/context-memory.js', 'integrations/opencode/context-machine-memory.md'];
     for (const file of files) {
       const target = path.join(pkg, file);
       fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, file === 'package.json' ? JSON.stringify({ name: '@mhrj/context-machine', contextMachineRuntime: true }) : file);
+      fs.writeFileSync(target, file === 'package.json' ? JSON.stringify({ name: '@mhrj/context-machine', contextMachineRuntime: true, redactorSha256 }) : file);
     }
     const installed = installRuntime(path.join(pkg, 'build/context-memory/cli.js'));
     expect(installed).toBe(fs.realpathSync(installed));
     expect(installRuntime(installed)).toBe(installed);
+    const redactor = path.join(path.dirname(installed), 'redact.js');
+    expect(fs.readFileSync(redactor, 'utf8')).toBe('build/context-memory/redact.js');
+    fs.writeFileSync(redactor, 'changed');
+    expect(() => installRuntime(path.join(pkg, 'build/context-memory/cli.js'), false))
+      .toThrow('Invalid runtime redactor (redact.js)');
+    fs.unlinkSync(redactor);
+    expect(() => installRuntime(installed, false)).toThrow('Missing runtime redactor (redact.js)');
   } finally {
     if (previousHome === undefined) delete process.env.HOME;
     else process.env.HOME = previousHome;

@@ -1,4 +1,5 @@
 import { build } from 'esbuild';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,11 +10,15 @@ const dist = path.join(pkg, 'dist');
 const manifest = JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8'));
 fs.rmSync(dist, { recursive: true, force: true });
 fs.mkdirSync(dist, { recursive: true });
-const cli = path.join(dist, 'build/context-memory/cli.js');
-await build({ entryPoints: [path.join(root, 'src/context-memory/cli.ts')], outfile: cli,
-  bundle: true, platform: 'node', format: 'esm', target: 'node24', legalComments: 'eof',
-  alias: { 'jsonc-parser': path.join(root, 'node_modules/jsonc-parser/lib/esm/main.js') } });
-fs.chmodSync(cli, 0o755);
+const runtime = path.join(dist, 'build/context-memory');
+for (const entry of ['cli', 'redact']) {
+  await build({ entryPoints: [path.join(root, 'src/context-memory', entry + '.ts')],
+    outfile: path.join(runtime, entry + '.js'),
+    bundle: true, platform: 'node', format: 'esm', target: 'node24', legalComments: 'eof',
+    alias: { 'jsonc-parser': path.join(root, 'node_modules/jsonc-parser/lib/esm/main.js') } });
+}
+fs.chmodSync(path.join(runtime, 'cli.js'), 0o755);
+const redactorSha256 = createHash('sha256').update(fs.readFileSync(path.join(runtime, 'redact.js'))).digest('hex');
 for (const file of ['skills/context-machine-memory/SKILL.md', 'integrations/opencode/context-memory.js',
   'integrations/opencode/context-machine-memory.md', 'LICENSE']) {
   const target = path.join(dist, file);
@@ -28,4 +33,4 @@ for (const skill of ['contextengine', 'team-project-memory', 'team-memory-search
 fs.copyFileSync(path.join(root, 'node_modules/zod/LICENSE'), path.join(dist, 'LICENSE-zod'));
 fs.copyFileSync(path.join(root, 'node_modules/jsonc-parser/LICENSE.md'), path.join(dist, 'LICENSE-jsonc-parser'));
 fs.writeFileSync(path.join(dist, 'package.json'), JSON.stringify({ name: manifest.name, version: manifest.version,
-  type: 'module', contextMachineRuntime: true }) + '\n');
+  type: 'module', contextMachineRuntime: true, redactorSha256 }) + '\n');

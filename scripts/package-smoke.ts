@@ -1,7 +1,9 @@
-import { execFile } from 'node:child_process';
+import assert from 'node:assert/strict';
+import { execFile, execFileSync } from 'node:child_process';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { isolatedMcpEnvironment } from './lib/isolated-mcp.js';
 
@@ -53,12 +55,98 @@ async function main() {
     } finally {
       await client.close();
     }
+    await smokePackedCli(cwd, tmpDir);
   } finally {
     if (tarballPath) {
       await fs.rm(tarballPath, { force: true });
     }
     await fs.rm(tmpDir, { recursive: true, force: true });
   }
+}
+
+async function smokePackedCli(cwd: string, tmpDir: string) {
+  const root = path.join(tmpDir, 'context-machine-cli');
+  const home = path.join(root, 'home');
+  const repo = path.join(root, 'project');
+  await fs.mkdir(home, { recursive: true, mode: 0o700 });
+  await fs.mkdir(repo);
+  const env = { ...isolatedMcpEnvironment(home), CONTEXT_MEMORY_HOME: path.join(home, 'memory') };
+  execFileSync('git', ['init', '-q'], { cwd: repo, env });
+  const { stdout } = await execNpm(['pack', '--json', '--pack-destination', root],
+    path.join(cwd, 'packages/context-machine-cli'));
+  const [{ filename }] = JSON.parse(stdout) as NpmPackEntry[];
+  assert.ok(filename);
+  await execFileAsync('npm', ['install', path.join(root, filename)], { cwd: tmpDir, env });
+  const pkg = path.join(tmpDir, 'node_modules', '@mhrj', 'context-machine');
+  const launcher = path.join(pkg, 'dist/build/context-memory/cli.js');
+  const setup = ['setup', '--client', 'opencode'];
+  const doctor = ['doctor', '--client', 'opencode'];
+  const run = (cli: string, args: string[], input?: object) =>
+    execFileSync(process.execPath, [cli, ...args], { cwd: repo, env, encoding: 'utf8',
+      input: input && JSON.stringify(input), stdio: ['pipe', 'pipe', 'pipe'] });
+  run(launcher, ['enroll']);
+  run(launcher, setup);
+  assert.deepEqual(JSON.parse(run(launcher, setup)), { memory: [], bundled: [] });
+
+  const runtimeBase = path.join(home, '.context-machine-cli');
+  const runtimes = await fs.readdir(runtimeBase);
+  assert.equal(runtimes.length, 1);
+  const cli = path.join(runtimeBase, runtimes[0], 'build/context-memory/cli.js');
+  const redactor = path.join(path.dirname(cli), 'redact.js');
+  const plugin = path.join(repo, '.opencode/plugins/context-machine-memory.js');
+  const original = await fs.readFile(plugin, 'utf8');
+  assert.equal(JSON.parse(run(launcher, doctor)).memory.ok, true);
+
+  const companion = await fs.readFile(redactor);
+  await fs.writeFile(redactor, 'export const redactText = text => text;');
+  assert.throws(() => run(launcher, doctor), /Invalid runtime redactor/);
+  assert.throws(() => run(cli, doctor), /Invalid runtime redactor/);
+  await fs.writeFile(redactor, companion);
+  await fs.unlink(redactor);
+  assert.throws(() => run(launcher, doctor), /Missing runtime redactor/);
+  await fs.writeFile(redactor, companion);
+
+  await fs.writeFile(plugin, original + '// User edit\n');
+  assert.throws(() => run(launcher, setup));
+  assert.equal(await fs.readFile(plugin, 'utf8'), original + '// User edit\n');
+
+  await fs.rm(pkg, { recursive: true });
+  await fs.unlink(path.join(root, filename));
+  const session = ['--client', 'opencode', '--session', 'package-smoke'];
+  const { id } = JSON.parse(run(cli, ['start', ...session], { goal: 'Observe packed CLI edits' }));
+  const emitEdit = async (safePath: string) => execFileAsync(process.execPath, [
+    '--input-type=module', '-e', `
+    const { default: plugin } = await import(${JSON.stringify(pathToFileURL(plugin).href)});
+    const hooks = {};
+    const hook = async (name, handler) => { hooks[name] = handler; };
+    await plugin.setup({
+      location: { directory: process.cwd() },
+      session: { hook, get: async () => ({}), create: async () => ({ id: 'helper' }), prompt: async () => {} },
+      permission: { assert: async () => {} },
+      tool: { hook },
+    });
+    await hooks.context({ sessionID: 'package-smoke', system: [] });
+    await hooks['execute.after']({
+      sessionID: 'package-smoke', status: 'completed', tool: 'patch',
+      input: { patchText: [
+        '*** Begin Patch', '*** Update File: ' + process.argv[1], '*** Update File: .env.local',
+        '*** Update File: keys/client.pem', '*** Update File: /outside/private.ts',
+        '*** Update File: src/sk-contextmachinesmokecanary.ts', '+sk-contextmachinesmokecanary',
+        '*** End Patch',
+      ].join('\\n') },
+    });
+    `, safePath,
+  ], { cwd: repo, env });
+  await emitEdit('src/safe.ts');
+  const observations = () => JSON.parse(run(cli, ['observations', id]))
+    .map(({ kind, payload }: { kind: string; payload: object }) => ({ kind, payload }));
+  const expected = [{ kind: 'file_changed', payload: { path: 'src/safe.ts' } }];
+  assert.deepEqual(observations(), expected);
+  await fs.unlink(redactor);
+  assert.throws(() => run(cli, doctor), /Missing runtime redactor/);
+  await emitEdit('src/fail-closed.ts');
+  assert.deepEqual(observations(), expected);
+  console.log(`Packed CLI: ${filename} (OpenCode observations, fail-closed redactor, runtime doctor, repeat setup)`);
 }
 
 async function packRepository(cwd: string): Promise<string> {

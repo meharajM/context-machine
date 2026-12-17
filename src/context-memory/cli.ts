@@ -18,7 +18,7 @@ import { redactText } from './redact.js';
 import { assertEnrolled, enrollWorkspace, inspectWorkspace } from './workspace.js';
 import { assertPrivateHome } from './workspace.js';
 import { legacyMemoryHome, migrateLegacyMemoryHome } from './migration.js';
-import { installRuntime, setupWizard } from './installer.js';
+import { installRuntime, RuntimeRedactorError, setupWizard } from './installer.js';
 import { doctorAgentComponents, installAgentComponents, uninstallAgentComponents, type ComponentClient } from './components.js';
 
 function readInput(limit = 8192): Record<string, any> {
@@ -56,7 +56,14 @@ async function main() {
   }
   if (((!command && (process.stdin.isTTY || values.yes)) || command === 'setup' || command === 'doctor') && !values['dry-run']) {
     const cli = fileURLToPath(import.meta.url);
-    const installed = installRuntime(cli, command !== 'doctor');
+    let installed: string;
+    try { installed = installRuntime(cli, command !== 'doctor'); }
+    catch (error) {
+      if (command !== 'doctor' || !(error instanceof RuntimeRedactorError)) throw error;
+      console.error(error.message);
+      process.exitCode = 1;
+      return;
+    }
     if (installed !== cli) {
       const child = spawnSync(process.execPath, [installed, ...process.argv.slice(2)], { stdio: 'inherit' });
       if (child.error) throw child.error;

@@ -10,10 +10,12 @@ import { setupOpenCodeContextMemory } from './opencode-setup.js';
 import { installAgentComponents } from './components.js';
 import { enrollWorkspace, inspectWorkspace } from './workspace.js';
 
+const runtimeRedactor = 'build/context-memory/redact.js';
+
 const clients = ['codex', 'claude', 'opencode', 'copilot'] as const;
 type Client = typeof clients[number];
 function runtimeFiles(root: string): string[] {
-  const files = ['package.json', 'build/context-memory/cli.js', 'skills/context-machine-memory/SKILL.md',
+  const files = ['package.json', 'build/context-memory/cli.js', runtimeRedactor, 'skills/context-machine-memory/SKILL.md',
     'integrations/opencode/context-memory.js', 'integrations/opencode/context-machine-memory.md'];
   for (const skill of ['contextengine', 'team-project-memory', 'team-memory-search', 'team-memory-capture', 'team-memory-maintenance']) {
     const directory = path.join(root, 'skills', skill);
@@ -31,12 +33,29 @@ function runtimeFiles(root: string): string[] {
   return files;
 }
 
+export class RuntimeRedactorError extends Error {}
+
+function readRuntimeRedactor(file: string, checksum: unknown): Buffer {
+  try {
+    if (fs.lstatSync(file).isFile()) {
+      const content = fs.readFileSync(file);
+      if (createHash('sha256').update(content).digest('hex') === checksum) return content;
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new RuntimeRedactorError('Missing runtime redactor (redact.js)');
+  }
+  throw new RuntimeRedactorError('Invalid runtime redactor (redact.js)');
+}
+
 // Hooks need a durable path after npx removes its cache.
 export function installRuntime(cli: string, create = true): string {
   const root = path.resolve(path.dirname(cli), '../..');
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   if (manifest.name !== '@mhrj/context-machine' || !manifest.contextMachineRuntime) return cli;
-  const files = runtimeFiles(root).map(file => [file, fs.readFileSync(path.join(root, file))] as const);
+  const files = runtimeFiles(root).map(file => {
+    const target = path.join(root, file);
+    return [file, file === runtimeRedactor ? readRuntimeRedactor(target, manifest.redactorSha256) : fs.readFileSync(target)] as const;
+  });
   const hash = createHash('sha256');
   for (const [file, content] of files) hash.update(file).update(content);
   const base = path.join(os.homedir(), '.context-machine-cli');
@@ -62,12 +81,16 @@ export function installRuntime(cli: string, create = true): string {
     } finally { fs.rmSync(staging, { recursive: true, force: true }); }
   }
   for (const [file, content] of files) {
-    let current = base;
-    for (const part of [path.basename(destination), ...file.split('/')]) {
-      current = path.join(current, part);
-      if (fs.lstatSync(current).isSymbolicLink()) throw new Error('Unsafe CLI installation path');
+    let directory = base;
+    const parts = file.split('/');
+    const name = parts.pop()!;
+    for (const part of [path.basename(destination), ...parts]) {
+      directory = path.join(directory, part);
+      if (!fs.lstatSync(directory).isDirectory()) throw new Error('Unsafe CLI installation path');
     }
-    if (!fs.statSync(current).isFile() || !fs.readFileSync(current).equals(content))
+    const target = path.join(directory, name);
+    if (file === runtimeRedactor) readRuntimeRedactor(target, manifest.redactorSha256);
+    else if (!fs.lstatSync(target).isFile() || !fs.readFileSync(target).equals(content))
       throw new Error('Existing CLI installation differs from the package');
   }
   return fs.realpathSync(path.join(destination, 'build/context-memory/cli.js'));
