@@ -60,7 +60,7 @@ test('native hooks resume, launch once with permission, and queue path-only upda
     await hooks['execute.after']({ status: 'error', tool: 'write', input: { path: 'bad' }, sessionID: 'ses_123' });
     await hooks['execute.after']({ status: 'completed', tool: 'patch', sessionID: 'ses_123',
       input: { patchText: '*** Begin Patch\n*** Update File: src/a.ts\n*** Add File: src/b.ts\n+secret content\n*** End Patch' } });
-    await hooks['execute.after']({ status: 'completed', tool: 'shell', sessionID: 'ses_123', input: { command: 'node --test' }, result: { output: { exitCode: 0 } } });
+    await hooks['execute.after']({ status: 'completed', tool: 'shell', sessionID: 'ses_123', input: { command: 'node --test /outside/private.ts .env.local' }, result: { output: { exitCode: 7 } } });
     await hooks['execute.after']({ status: 'completed', tool: 'shell', sessionID: 'ses_123', input: { command: 'node --test && echo secret' }, result: { output: { exitCode: 0 } } });
     hooks['experimental.idle']({ sessionID: 'ses_123' });
     await waitFor(() => calls.filter(x => x[0] === 'prompt').length === 2);
@@ -71,12 +71,14 @@ test('native hooks resume, launch once with permission, and queue path-only upda
     });
     const logCalls = fs.readFileSync(log, 'utf8').trim().split('\n').map(s => JSON.parse(s));
     expect(logCalls.filter(c => c.hook_event_name).map(c => c.hook_event_name)).toEqual(['UserPromptSubmit', 'PostToolUse']);
-    expect(logCalls).toContainEqual({ name: 'node --test', result: 'passed' });
+    expect(logCalls.filter(c => c.name)).toEqual([{ name: 'node --test', result: 'failed' }]);
     expect(logCalls.find(c => c.hook_event_name === 'PostToolUse').tool_input.command).toContain('*** Update File: src/a.ts');
     expect(logCalls.find(c => c.hook_event_name === 'PostToolUse').tool_input.command).toContain('*** Update File: src/b.ts');
     expect(JSON.stringify(calls)).not.toContain('secret content');
     expect(calls.at(-1)[1].text).toContain('src/a.ts');
     expect(calls.at(-1)[1].text).not.toContain('node --test');
+    expect(calls.at(-1)[1].text).not.toContain('/outside/private.ts');
+    expect(calls.at(-1)[1].text).not.toContain('.env.local');
     expect(calls.find(x => x[0] === 'prompt')[1].text).toContain('Resume the task');
     await hooks.prompt({ sessionID: 'child', prompt: { text: 'Continue' } });
     await hooks.context({ sessionID: 'child', agent: 'general', system: [] });

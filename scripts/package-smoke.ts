@@ -117,7 +117,7 @@ async function smokePackedCli(cwd: string, tmpDir: string) {
   await fs.unlink(path.join(root, filename));
   const session = ['--client', 'opencode', '--session', 'package-smoke'];
   const { id } = JSON.parse(run(cli, ['start', ...session], { goal: 'Observe packed CLI edits' }));
-  const emitEdit = async (safePath: string) => execFileAsync(process.execPath, [
+  const emitTools = async (safePath: string) => execFileAsync(process.execPath, [
     '--input-type=module', '-e', `
     const { default: plugin } = await import(${JSON.stringify(pathToFileURL(plugin).href)});
     const hooks = {};
@@ -138,13 +138,26 @@ async function smokePackedCli(cwd: string, tmpDir: string) {
         '*** End Patch',
       ].join('\\n') },
     });
+    await hooks['execute.after']({
+      sessionID: 'package-smoke', status: 'completed', tool: 'shell',
+      input: { command: 'npm run test /outside/private.ts keys/app.key .env.local' },
+      result: { output: { exitCode: 0 } },
+    });
     `, safePath,
   ], { cwd: repo, env });
-  await emitEdit('src/safe.ts');
-  const observations = () => JSON.parse(run(cli, ['observations', id]))
-    .map(({ kind, payload }: { kind: string; payload: object }) => ({ kind, payload }));
-  const expected = [{ kind: 'file_changed', payload: { path: 'src/safe.ts' } }];
-  assert.deepEqual(observations(), expected);
+  await emitTools('src/safe.ts');
+  const assertObservations = () => {
+    const output = run(cli, ['observations', id]);
+    assert.doesNotMatch(output, /\/outside\/private\.ts|keys\/app\.key|\.env\.local/);
+    const records = JSON.parse(output) as { kind: string; payload: Record<string, string> }[];
+    assert.equal(records.length, 2);
+    const file = records.find(record => record.kind === 'file_changed');
+    assert.deepEqual(file?.payload, { path: 'src/safe.ts' });
+    const check = records.find(record => record.kind === 'check_result');
+    assert.equal(check?.payload.name, 'npm run test');
+    assert.equal(check?.payload.result, 'passed');
+  };
+  assertObservations();
 
   const sentinel = path.join(root, 'redactor-executed');
   const tampered = `import { writeFileSync } from 'node:fs';
@@ -154,14 +167,14 @@ export const redactText = text => text;`;
   await fs.writeFile(runtimeManifest, JSON.stringify({ ...JSON.parse(originalManifest),
     redactorSha256: createHash('sha256').update(tampered).digest('hex') }));
   assert.throws(() => run(cli, doctor), /Runtime content does not match its installation directory/);
-  await emitEdit('src/tampered.ts');
+  await emitTools('src/tampered.ts');
   await assert.rejects(fs.access(sentinel), { code: 'ENOENT' });
-  assert.deepEqual(observations(), expected);
+  assertObservations();
   await fs.writeFile(runtimeManifest, originalManifest);
   await fs.unlink(redactor);
   assert.throws(() => run(cli, doctor), /Missing runtime redactor/);
-  await emitEdit('src/fail-closed.ts');
-  assert.deepEqual(observations(), expected);
+  await emitTools('src/fail-closed.ts');
+  assertObservations();
   console.log(`Packed CLI: ${filename} (OpenCode observations, fail-closed redactor, runtime doctor, repeat setup)`);
 }
 

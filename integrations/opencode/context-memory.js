@@ -172,13 +172,13 @@ export default {
       const state = children.get(event.sessionID);
       if (!state || state.status === 'disabled' || state.status === 'failed') return;
       const command = event.tool === 'shell' && typeof event.input?.command === 'string' ? event.input.command.trim() : '';
-      const test = /^(node --test|npm test|npm run test|pnpm test|pnpm run test|yarn test|bun test)(?:\s+[\w./-]+)*$/.exec(command);
+      const name = /^(node --test|npm test|npm run test|pnpm test|pnpm run test|yarn test|bun test)(?:\s+[\w./-]+)*$/.exec(command)?.[1];
       const exit = event.result?.output?.exitCode;
-      if (state && test && Number.isSafeInteger(exit)) {
-        if (redactText(command) === command && command.length <= 160 && (state.checks.size < 5 || state.checks.has(command))) state.checks.set(command, exit === 0 ? 'passed' : 'failed');
+      if (name && Number.isSafeInteger(exit)) {
+        const result = exit === 0 ? 'passed' : 'failed';
+        if (state.checks.size < 5 || state.checks.has(name)) state.checks.set(name, result);
         state.idle = false;
-        void run(['observe-check', '--client', 'opencode', '--session', event.sessionID],
-          { name: command, result: exit === 0 ? 'passed' : 'failed' });
+        void run(['observe-check', '--client', 'opencode', '--session', event.sessionID], { name, result });
       }
       const patch = event.tool === 'patch'  || event.tool === 'apply_patch';
       const files = patch && typeof event.input?.patchText === 'string' && event.input.patchText.length <= 262144
