@@ -12,6 +12,9 @@ test('normalizes VS Code and Copilot CLI hook envelopes', () => {
     .toEqual({ ...expected, toolName: 'create', nativeEventId: 'call-1' });
   expect(parseCopilotHook({ sessionId: 's1', cwd: '/repo', toolName: 'create', toolArgs: '{broken' },
     'postToolUse')?.paths).toBeUndefined();
+  expect(parseCopilotHook({ sessionId: 's1', cwd: '/repo', toolName: 'apply_patch',
+    toolArgs: '*** Begin Patch\n*** Update File: src/app.ts\n+private content\n*** End Patch' }, 'postToolUse'))
+    .toEqual({ event: 'PostToolUse', sessionId: 's1', cwd: '/repo', toolName: 'apply_patch', paths: ['src/app.ts'] });
   expect(parseCopilotHook({ ...input, agent_id: 'child' })?.child).toBe(true);
   expect(parseCopilotHook({ ...input, session_id: '' })).toBeNull();
   expect(parseCopilotHook({ ...input, hook_event_name: 'unknown' })).toBeNull();

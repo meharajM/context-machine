@@ -21,7 +21,8 @@ export function parseCopilotHook(input: unknown, event?: string): NormalizedHook
   const normalizedName = aliases[name] ?? name;
   let args = data.tool_input ?? data.toolArgs;
   if (typeof args === 'string' && args.length <= 262144) {
-    try { args = JSON.parse(args); } catch { args = undefined; }
+    if ((data.tool_name ?? data.toolName) === 'apply_patch' && args.startsWith('*** Begin Patch')) args = { command: args };
+    else try { args = JSON.parse(args); } catch { args = undefined; }
   }
   const normalized = parseClaudeHook({
     hook_event_name: normalizedName,
