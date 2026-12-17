@@ -130,6 +130,11 @@ describe('ContextMemory resume hooks', () => {
       const another = store.getBinding(scope, source)!;
       prompt('New task: handle a separate issue.', 'separate-event');
       expect(store.getBinding(scope, source)?.id).toBe(another.id);
+      prompt('New task: rotate api_key=first-canary-secret');
+      edit('secret-canary');
+      const redacted = store.getBinding(scope, source)!;
+      prompt('New task: rotate api_key=second-canary-secret');
+      expect(store.getBinding(scope, source)?.id).toBe(redacted.id);
     } finally { store.close(); rmSync(tmp, { recursive: true, force: true }); }
   });
   it('records only bounded paths for bound sessions and clears them on checkpoint', () => {

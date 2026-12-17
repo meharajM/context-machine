@@ -229,12 +229,14 @@ export default {
       if (!await isRoot(event.sessionID) || resets.has(event.sessionID)) return;
       const eventId = typeof event.id === 'string' && /^[A-Za-z0-9_.:-]{1,200}$/.test(event.id) ? event.id : undefined;
       const command = event.tool === 'shell' && typeof event.input?.command === 'string' ? event.input.command : '';
-      // Only bare runners describe a project-wide command. Arguments can select a different target.
+      // Accept explicit Node test paths only. The CLI validates and fingerprints each target.
       const name = /[\r\n]/.test(command) ? undefined :
-        /^[ \t]*(node --test|npm test|npm run test|pnpm test|pnpm run test|yarn test|bun test)[ \t]*$/.exec(command)?.[1];
+        /^[ \t]*(node --test(?: [\w./][\w./-]*){1,12}|node --test|npm test|npm run test|pnpm test|pnpm run test|yarn test|bun test)[ \t]*$/.exec(command)?.[1];
       const exit = event.result?.output?.exitCode;
       const workdir = event.input?.workdir;
-      if (name && Number.isSafeInteger(exit) && (workdir === undefined || typeof workdir === 'string' && resolve(directory, workdir) === directory)) {
+      if (name && name.length <= 160 && redactText(name) === name && !name.split(' ').slice(2).some(target => target.split('/').some(part =>
+        !part || part === '.' || part === '..' || /^(?:\.env(?:\..*)?|\.git|\.ssh|\.aws|\.gnupg|\.npmrc|\.pypirc|\.netrc|\.git-credentials|id_(?:rsa|dsa|ecdsa|ed25519)(?:\..*)?|(?:credentials|secrets?|tokens?)(?:\..*)?|.*\.(?:pem|key|p12|pfx))$/i.test(part))) &&
+        Number.isSafeInteger(exit) && (workdir === undefined || typeof workdir === 'string' && resolve(directory, workdir) === directory)) {
         const result = exit === 0 ? 'passed' : 'failed';
         attachReceipt(event, await run(['observe-check', '--client', 'opencode', '--session', event.sessionID], { name, result, eventId }));
       }

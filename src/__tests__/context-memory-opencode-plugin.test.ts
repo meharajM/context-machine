@@ -92,6 +92,10 @@ test('root hooks commit before return, independently of helper delivery', async 
       await hooks['execute.after']({ status: 'completed', tool: 'shell', sessionID: 'ses_123', input: { command }, result: { output: { exitCode: 0 } } });
     }
     await hooks['execute.after']({ status: 'completed', tool: 'shell', sessionID: 'ses_123', input: { command: 'node --test' }, result: { output: { exitCode: 7 } } });
+    await hooks['execute.after']({ status: 'completed', tool: 'shell', sessionID: 'ses_123', input: { command: 'node --test src/retry.test.js' }, result: { output: { exitCode: 0 } } });
+    for (const command of ['node --test src/../private.js', 'node --test /tmp/private.js', 'node --test --watch', 'node --test src/test.js && echo ok', 'node --test .env', 'node --test .ssh/id_rsa']) {
+      await hooks['execute.after']({ status: 'completed', tool: 'shell', sessionID: 'ses_123', input: { command }, result: { output: { exitCode: 0 } } });
+    }
     await hooks['execute.after']({ status: 'completed', tool: 'shell', sessionID: 'ses_123', input: { command: 'node --test && echo secret' }, result: { output: { exitCode: 0 } } });
     hooks['experimental.idle']({ sessionID: 'ses_123' });
     await waitFor(() => calls.filter(x => x[0] === 'prompt').length === 2);
@@ -102,7 +106,7 @@ test('root hooks commit before return, independently of helper delivery', async 
     });
     const logCalls = fs.readFileSync(log, 'utf8').trim().split('\n').map(s => JSON.parse(s));
     expect(logCalls.filter(c => c.hook_event_name).map(c => c.hook_event_name)).toEqual(['UserPromptSubmit', 'PostToolUse']);
-    expect(logCalls.filter(c => c.name)).toEqual([{ name: 'node --test', result: 'failed' }]);
+    expect(logCalls.filter(c => c.name)).toEqual([{ name: 'node --test', result: 'failed' }, { name: 'node --test src/retry.test.js', result: 'passed' }]);
     expect(logCalls.find(c => c.hook_event_name === 'PostToolUse').tool_input.command).toContain('*** Update File: src/a.ts');
     expect(logCalls.find(c => c.hook_event_name === 'PostToolUse').tool_input.command).toContain('*** Update File: src/b.ts');
     expect(logCalls.find(c => c.hook_event_name === 'PostToolUse').tool_input.command).not.toContain('C:/Users/name/private.ts');
