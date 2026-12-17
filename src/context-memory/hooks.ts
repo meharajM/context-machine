@@ -63,7 +63,7 @@ export function handleHook(client: string, event: string, input: unknown, home: 
     if (!input || typeof input !== 'object' || Array.isArray(input)) return '';
     const data = input as Record<string, unknown>;
     if ((data.agentName ?? data.agent_name) !== 'context-machine-memory' ||
-        typeof data.cwd !== 'string' || typeof (data.sessionId ?? data.session_id) !== 'string' ||
+        typeof data.cwd !== 'string' || !path.isAbsolute(data.cwd) || typeof (data.sessionId ?? data.session_id) !== 'string' ||
         !validSession((data.sessionId ?? data.session_id) as string)) return '';
     const workspace = inspectWorkspace(data.cwd, [], home);
     assertEnrolled(workspace, home);
@@ -77,37 +77,42 @@ export function handleHook(client: string, event: string, input: unknown, home: 
     AgentStop: 'Stop', sessionEnd: 'SessionEnd',
   };
   event = aliases[event] ?? event;
-  if (!hook || hook.child || hook.event !== event) return '';
-  if (client === 'copilot' && !validSession(hook.sessionId)) return '';
+  if (!hook || hook.child || hook.event !== event || !validSession(hook.sessionId) || !path.isAbsolute(hook.cwd)) return '';
   const start = event === 'SessionStart' && client !== 'opencode';
   const resume = event === 'UserPromptSubmit' && client !== 'copilot' && isResumePrompt(hook.prompt || '');
   const copilotResume = start && client === 'copilot' && (isCopilotResumeStart(input) || isResumePrompt(hook.prompt || ''));
+  const newTask = (event === 'UserPromptSubmit' || (start && client === 'copilot')) &&
+    /^(?:(?:start|begin|switch to) (?:a )?)?new task(?:\s*[:.!-]|\s*$)/i.test((hook.prompt || '').trim());
   const copilotPrompt = client === 'copilot' && event === 'UserPromptSubmit';
   const pending = client === 'copilot' ? pendingFile(home, hook.cwd, hook.sessionId) : '';
   const hasPending = !!pending && fs.existsSync(pending);
   const promptResume = copilotPrompt && isResumePrompt(hook.prompt || '');
   const deliverPending = client === 'copilot' && event === 'PostToolUse' && hasPending;
-  const edit = event === 'PostToolUse' &&
+  const edit = !hook.failed && event === 'PostToolUse' &&
     /^(?:Edit|Write|MultiEdit|apply_patch|write_file|edit_file|replace_string_in_file|create_file|insert_edit_into_file|create)$/i.test(hook.toolName || '') &&
     !!hook.paths?.length;
-  if (!start && !resume && !edit && !promptResume && !(copilotPrompt && hasPending) && !deliverPending) return '';
+  if (!start && !newTask && !resume && !edit && !promptResume && !(copilotPrompt && hasPending) && !deliverPending) return '';
   const workspace = inspectWorkspace(hook.cwd, [], home);
   assertEnrolled(workspace, home);
   const scope = { repoId: workspace.repoId, repoName: workspace.repoName, worktreeId: workspace.worktreeId, worktreeName: workspace.worktreeName,
     branch: workspace.branch === '(detached)' ? '(detached):' + workspace.head : workspace.branch };
   let directive = '';
   if (start) {
-    if (!validSession(hook.sessionId)) return '';
     directive = 'At session start, launch the context-machine-memory subagent in background when supported, before running any Context Machine Memory commands. Delegate Context Machine Memory skill and checkpoint tool calls to it. Send concise goals, decisions, checks and next actions at milestones. Do not copy transcripts or secrets. Continue the main task without waiting for receipts. Include these exact CLI arguments in the subagent prompt --client ' + client + ' --session ' + hook.sessionId + '. Never inspect environment variables for session identity. Parent client: ' + client + '. Parent session: ' + hook.sessionId + '.';
   }
   const source = { client, sessionId: hook.sessionId };
   const store = new ContextMemoryStore(home);
   try {
     store.adoptRepo(workspace.legacyRepoId, workspace.repoId, workspace.repoName);
+    if (newTask) {
+      store.resetBinding(scope, source);
+      if (hasPending) clearPending(pending);
+      if (!start) return '';
+    }
     if (start) {
       const rules = renderStartupRules(scope, store, workspace.root, hook.cwd);
       if (rules) directive += '\n\n' + rules;
-      if (!copilotResume)
+      if (!copilotResume || newTask)
         return (client === 'copilot' ? formatCopilotHook : client === 'codex' ? formatCodexHook : formatClaudeHook)(event, directive);
     }
     if (copilotPrompt) {
@@ -118,15 +123,13 @@ export function handleHook(client: string, event: string, input: unknown, home: 
       return '';
     }
     if (edit) {
-      const response = (input as Record<string, unknown>).tool_response;
-      if (response && typeof response === 'object' && (response as Record<string, unknown>).is_error) return '';
       const paths = (hook.paths || []).map(file => {
         const absolute = path.resolve(hook.cwd, file);
         return path.relative(workspace.root, absolute).split(path.sep).join('/');
       }).filter(safeRelativePath);
       // A successful root edit can establish a minimal recovery task even if
       // the model never delegated a checkpoint. An unresolved resume stays pending.
-      store.recordRecovery(scope, source, paths, client === 'copilot' && !hasPending);
+      store.recordRecovery(scope, source, paths, hook.nativeEventId);
       if (!deliverPending) return '';
     }
     let selection: ReturnType<ContextMemoryService['resume']>;

@@ -51,6 +51,9 @@ test('an interrupted writer leaves recoverable evidence for a fresh session', as
     });
     expect(result).toContain('Fix retry handling');
     expect(result).toContain('Unverified change: retry.ts');
+    const fresh = JSON.parse(run(['start', '--new', '--client', 'codex', '--session', 'fresh'], { goal: 'Separate task' }));
+    expect(run(['preview', fresh.id])).toContain('Separate task');
+    expect(run(['preview', fresh.id])).not.toContain('retry.ts');
   } finally {
     if (worker && worker.exitCode === null && worker.signalCode === null) worker.kill('SIGKILL');
     rmSync(root, { recursive: true, force: true });

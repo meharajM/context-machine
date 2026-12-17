@@ -39,14 +39,16 @@ async function main() {
   process.umask(0o077);
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { client: { type: 'string' }, session: { type: 'string' }, 'legacy-home': { type: 'string' }, 'dry-run': { type: 'boolean' }, confirm: { type: 'boolean' }, yes: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
+    options: { new: { type: 'boolean' }, client: { type: 'string' }, session: { type: 'string' }, 'legacy-home': { type: 'string' }, 'dry-run': { type: 'boolean' }, confirm: { type: 'boolean' }, yes: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
   });
   const [command, id] = positionals;
+  if (values.new && command !== 'start') throw new Error('--new requires start');
   const home = path.resolve(process.env.CONTEXT_MEMORY_HOME || path.join(os.homedir(), '.context-machine-memory'));
   if (values.help) {
     console.log('Context Machine Memory\n\nRun without arguments in a Git project to open setup.\n' +
       '  setup [--yes] [--dry-run]       Configure detected agents\n' +
       '  setup --client NAME             Configure one agent after enrollment\n' +
+      '  start [--new]                   Save a goal or explicitly start a separate task\n' +
       '  enroll                          Enroll the current project\n' +
       '  doctor --client NAME            Inspect an integration\n' +
       '  uninstall --client NAME         Remove an integration\n' +
@@ -147,7 +149,7 @@ async function main() {
       case 'start': {
         const input = validateDelta(readInput());
         const observed = inspectWorkspace(process.cwd(), input.paths || [], home);
-        const task = service.start(scope, input, source, observed.fingerprint);
+        const task = service.start(scope, input, source, observed.fingerprint, { newTask: values.new });
         result = { id: task.id, revision: task.revision };
         break;
       }

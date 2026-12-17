@@ -51,6 +51,10 @@ describe('patch hook paths', () => {
       try {
         const task = new ContextMemoryService(store).start(scope, { goal: 'Test patch' }, { client: 'codex', sessionId: 'bound' }, {});
         const command = patch.replace('*** End Patch', '*** Add File: ../outside.ts\n+x\n*** Add File: .env\n+x\n*** End Patch');
+        for (const tool_response of ['apply_patch verification failed', { metadata: { exit_code: 1 } }, { success: false }]) {
+          handleHook('codex', 'PostToolUse', { ...envelope(command), cwd: repo, tool_response }, home);
+        }
+        expect(store.getRecovery(scope, task.id)).toEqual([]);
         handleHook('codex', 'PostToolUse', { ...envelope(command), cwd: repo }, home);
         expect(store.getRecovery(scope, task.id).sort()).toEqual(['old.ts', 'removed.ts', 'src/moved.ts', 'src/new.ts']);
       } finally { store.close(); }

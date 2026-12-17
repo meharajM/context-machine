@@ -64,6 +64,65 @@ describe('ContextMemory resume hooks', () => {
       expect(() => handleHook('codex', 'UserPromptSubmit', { ...payload, cwd: other }, home)).toThrow();
     } finally { rmSync(tmp, { recursive: true, force: true }); }
   });
+  it.each(['codex', 'claude', 'copilot'])('captures distinct successful root edits once for %s', client => {
+    const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'context-memory-edits-')));
+    const repo = join(tmp, 'repo');
+    const home = join(tmp, 'home');
+    execFileSync('git', ['init', '-q', repo]);
+    const ws = enrollWorkspace(repo, home);
+    const scope = { repoId: ws.repoId, worktreeId: ws.worktreeId, branch: ws.branch };
+    const source = { client, sessionId: 'root' };
+    const store = new ContextMemoryStore(home);
+    try {
+      const edit = client === 'copilot'
+        ? { sessionId: 'root', toolName: 'create', toolArgs: { path: 'a.ts' }, toolResult: { resultType: 'success' } }
+        : { session_id: 'root', tool_name: client === 'codex' ? 'apply_patch' : 'Edit',
+            tool_input: client === 'codex' ? { command: '*** Begin Patch\n*** Add File: a.ts\n+x\n*** End Patch' } : { file_path: 'a.ts' },
+            tool_response: client === 'codex' ? 'Success. Updated the following files:\nA a.ts' : {} };
+      const send = (overrides: Record<string, unknown>) => handleHook(client, 'PostToolUse',
+        { hook_event_name: 'PostToolUse', cwd: repo, ...edit, ...overrides }, home);
+      send({ parent_agent_id: 'parent' });
+      send(client === 'copilot' ? { toolResult: { resultType: 'failure' } } : { tool_response: { is_error: true } });
+      send({ session_id: 'bad; command' });
+      expect(store.listTasks(scope)).toEqual([]);
+      for (const id of ['first', 'first', 'second']) send(client === 'copilot' ? { toolUseId: id } : { tool_use_id: id });
+      const task = store.getBinding(scope, source)!;
+      expect(task.provisional).toBe(true);
+      expect(store.observations(scope, task.id).map(o => o.payload.path)).toEqual(['a.ts', 'a.ts']);
+    } finally { store.close(); rmSync(tmp, { recursive: true, force: true }); }
+  });
+  it.each(['claude', 'codex', 'copilot'])('isolates edits after ambiguous resumes and new-task prompts in %s', client => {
+    const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'context-memory-selection-')));
+    const repo = join(tmp, 'repo');
+    const home = join(tmp, 'home');
+    execFileSync('git', ['init', '-q', repo]);
+    const ws = enrollWorkspace(repo, home);
+    const scope = { repoId: ws.repoId, worktreeId: ws.worktreeId, branch: ws.branch };
+    const source = { client, sessionId: 'new-root' };
+    const store = new ContextMemoryStore(home);
+    const prompt = (prompt: string) => handleHook(client, 'UserPromptSubmit',
+      { hook_event_name: 'UserPromptSubmit', session_id: source.sessionId, cwd: repo, prompt }, home);
+    const edit = (id: string) => handleHook(client, 'PostToolUse',
+      { hook_event_name: 'PostToolUse', session_id: source.sessionId, cwd: repo, tool_name: 'Edit',
+        tool_use_id: id, tool_input: { file_path: 'new.ts' } }, home);
+    try {
+      const service = new ContextMemoryService(store);
+      const old = service.start(scope, { goal: 'Old goal' }, { ...source, sessionId: 'other' }, {});
+      service.start(scope, { goal: 'Another goal' }, { ...source, sessionId: 'another' }, {});
+      prompt('Resume the previous task.');
+      edit('before-choice');
+      edit('still-ambiguous');
+      expect(store.listTasks(scope)).toHaveLength(2);
+      service.resume(scope, source, old.id);
+      prompt('New task: handle a separate issue.');
+      edit('new-work');
+      const fresh = store.getBinding(scope, source)!;
+      expect(fresh.provisional).toBe(true);
+      expect(fresh.id).not.toBe(old.id);
+      expect(store.getRecovery(scope, old.id)).toEqual([]);
+      expect(service.start(scope, { goal: 'Separate issue' }, source, {}).id).toBe(fresh.id);
+    } finally { store.close(); rmSync(tmp, { recursive: true, force: true }); }
+  });
   it('records only bounded paths for bound sessions and clears them on checkpoint', () => {
     const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'context-memory-recovery-')));
     const repo = join(tmp, 'repo');

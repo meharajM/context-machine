@@ -5,6 +5,8 @@ export type NormalizedHook = {
   prompt?: string;
   toolName?: string;
   paths?: string[];
+  nativeEventId?: string;
+  failed?: boolean;
   child?: boolean;
 };
 
@@ -32,14 +34,23 @@ export function parseClaudeHook(input: unknown): NormalizedHook | null {
       typeof data.session_id !== 'string' || !data.session_id || data.session_id.length > 200 ||
       typeof data.cwd !== 'string' || !data.cwd || data.cwd.length > 4096) return null;
   const result: NormalizedHook = { event: data.hook_event_name, sessionId: data.session_id, cwd: data.cwd };
-  if (data.agent_id || data.agent_type) result.child = true;
+  if (data.agent_id || data.agent_type || data.parent_agent_id || data.parentAgentId) result.child = true;
+  if (typeof data.tool_use_id === 'string' && /^[A-Za-z0-9_.:-]{1,200}$/.test(data.tool_use_id))
+    result.nativeEventId = data.tool_use_id;
+  const response = data.tool_response;
+  if (response && typeof response === 'object') {
+    const fields = response as Record<string, unknown>;
+    if (fields.is_error || fields.error || fields.success === false ||
+        (fields.exit_code !== undefined && fields.exit_code !== 0) ||
+        (fields.resultType !== undefined && fields.resultType !== 'success')) result.failed = true;
+  }
   if (typeof data.prompt === 'string' && data.prompt.length <= 8192) result.prompt = data.prompt;
   if (typeof data.tool_name === 'string' && data.tool_name.length <= 100) result.toolName = data.tool_name;
   if (data.tool_input && typeof data.tool_input === 'object') {
     const toolInput = data.tool_input as Record<string, unknown>;
     const path = toolInput.file_path;
-    if (typeof path === 'string' && path.length <= 4096) result.paths = [path];
-    else if (data.tool_name === 'apply_patch') result.paths = patchPaths(toolInput.command);
+    if (data.tool_name === 'apply_patch') result.paths = patchPaths(toolInput.command);
+    else if (typeof path === 'string' && path.length <= 4096) result.paths = [path];
   }
   return result;
 }
