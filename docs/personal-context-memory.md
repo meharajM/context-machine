@@ -70,6 +70,26 @@ An isolated 30-call probe measured unrelated prompts at 67.1 ms median and 83.6 
 
 ### Personal trial
 
+## Follow-up live verification — 17 December 2026
+
+The installed latest package was `@mhrj/context-machine@0.2.3`. `doctor` passed for Codex, OpenCode and Copilot with no reported issues. The disposable no-Git test workspace used Node 24.22.2, Codex CLI 0.177.1, OpenCode 2.4.3 and VS Code 1.133.0. No source files in the product repository were changed during the live probes.
+
+| Check | Observed result |
+|---|---|
+| Codex checkpoint → OpenCode resume | Passed. Codex saved after an explicit request. OpenCode loaded the saved next action, implemented it, ran five passing tests and saved revision 3. |
+| OpenCode → VS Code Copilot resume | Passed. Copilot resumed the same task in a fresh UI chat, verified five tests and saved revision 4. Copilot's terminal confirmations were approved individually. |
+| Ordinary Codex task | In one `codex exec` run, the store got a goal-only task but no edits or checks. A patch-only follow-up also produced no task. Codex native patch paths were installed; shell redirection is not represented as safe file-path evidence by the current hook parser. |
+| Ordinary OpenCode task | The task completed with passing tests, but no new memory task was created. An instrumented replay confirmed the plugin loaded and its hooks fired. The installed runtime lacked adjacent `redact.js`, so the fallback dropped edit paths. Supplying that module in a separate replay captured the path. |
+| Ordinary VS Code Copilot task | Passed for path recovery. The UI created a generic recovery task with two changed-path observations after an edit. Its test command outcome did not appear as structured check evidence in this run. |
+| VS Code ContextEngine search | Passed after an individual tool approval. A synthetic no-match project correctly returned that the project had no initialized context. |
+| Codex ContextEngine search | Not completed. Headless Codex denied the unannotated search tool under approval policy `never`. An interactive retry could not refresh the signed-out token. No approval settings or credentials were changed. |
+
+**Package test status.** `npm run lint` passed. In the parallel Vitest run, 119/120 tests passed and the 5-second cross-process round-trip timed out. The round-trip passed alone in 4.6 seconds. A serial run passed all 120 tests. These results identify a timing-sensitive test under parallel load, not a proven product defect.
+
+The OpenCode redactor omission and dropped pre-task edits are release-blocking. The exact fixes, ownership, sequencing and acceptance gates are in the [reliability repair plan](../plan.md#reliability-repair-plan-from-the-023-user-trial). This sample confirms a successful explicit cross-agent handoff and individual automatic path recovery in Copilot. It does not show reliable automatic capture across all three agents.
+
+### Personal trial
+
 For 20 real switches, keep a private log outside the repository. Record the source and destination agent, whether the next action was correct without re-explanation, and whether the switch followed an interruption. Include both directions, two concurrent tasks, a reversal and five interruptions. Aim for 18 correct handoffs and four useful interruption recoveries. Stop and investigate any wrong-task disclosure, invented approval or stale result presented as current.
 
 Compare similar tasks with a manual handoff. If your host exposes token counts, record input, cached input and output for both turns, including helper calls where available. Mark missing usage as unknown. A scripted test cannot establish the personal trial result.
@@ -142,3 +162,16 @@ The December 16 trial used disposable Git projects, separate memory stores and i
 A real Codex → OpenCode free model → Codex handoff preserved the task and its test results. Codex emitted native session and tool hooks. A separate OpenCode probe invoked the skill and shell tools. Claude setup passed, but its model probe lacked authentication. Copilot CLI was unavailable on PATH. An isolated VS Code UI model turn could not be confirmed. These checks do not establish automatic capture on those unverified hosts.
 
 The trial found and fixed a runtime restart loop with symlinked home paths and a missed bundled Copilot extension. The regression suite covers both. MCP test and smoke subprocesses now use isolated home directories to avoid reading legacy user memory.
+## Reliability branch live OpenCode verification
+
+On 17 December 2026, the local OpenCode 2.4.3 binary ran two ordinary coding requests in an isolated Git project and memory home using the free DeepSeek model. The first session added subtraction and its test. A fresh session asked to continue, added multiplication and its test, and reused the same task. Both sessions returned edit and test receipts in tool metadata, with revisions 1 and 2 respectively. A separate SQLite reader found four file observations, two passing `node --test` observations, and two session bindings on one task. Independent `node --test` passed. Setup and doctor passed after rebuilding the final plugin. This run used a synthetic repository without a Git commit, so check freshness has no commit head to compare.
+
+Codex CLI 0.177.1 completed a separate disposable coding task, ran the tests and used child-agent tools. It disabled untrusted project configuration, so no memory database or project hook evidence was produced. A separate built-CLI replay verified patch capture, duplicate and child filtering, and interruption recovery. The installed project hooks still require review and trust through Codex before a live capture and handoff can be verified. No global trust or credentials were changed.
+
+VS Code 1.133.0 opened a separate synthetic project in Restricted Mode. Copilot reported models unavailable until the workspace is trusted. No trust setting was changed, so this run did not verify a live UI checkpoint or MCP call. The packaged MCP passed independent protocol tests for read-only search, unchanged files, no sync and no migration on startup. A host can still ask for tool approval.
+
+Copilot CLI 1.0.128 ran two ordinary coding turns in a disposable project with an isolated Copilot home and trust limited to that folder. The first probe exposed raw `apply_patch` arguments, which the adapter now handles. The final run produced one provisional task, two session bindings and four file observations. The fresh session extended the implementation, and an independent `node --test` passed all three tests. Both turns started the helper, but it did not save a semantic checkpoint with a known goal. Copilot test results remain agent-reported. Scoped command permissions were needed for the helper and test.
+
+The final built CLI’s 30-call local probe measured unrelated prompts at 82.0 ms median and 89.8 ms p95. Resume measured 154.4 ms median and 199.4 ms p95, with a 402-byte response in this synthetic task. These timings include process startup and do not measure model latency or token savings.
+
+Sensitive evidence paths are excluded and recognizable sensitive branch names use stable private labels. Existing databases are not scrubbed or rekeyed by this change. The MCP reads legacy data without migrating it until a mutating tool runs, so unmigrated legacy sessions may be absent from read-only results.
