@@ -133,7 +133,8 @@ export function handleHook(client: string, event: string, input: unknown, home: 
       }).filter(safeRelativePath);
       // A successful root edit can establish a minimal recovery task even if
       // the model never delegated a checkpoint. An unresolved resume stays pending.
-      store.recordRecovery(scope, source, paths, hook.nativeEventId);
+      const receipt = store.recordRecovery(scope, source, paths, hook.nativeEventId);
+      if (client === 'opencode') return receipt ? JSON.stringify({ recorded: true, ...receipt }) : '';
       if (!deliverPending) return '';
     }
     let selection: ReturnType<ContextMemoryService['resume']>;

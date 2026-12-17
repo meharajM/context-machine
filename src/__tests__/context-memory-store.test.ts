@@ -179,9 +179,10 @@ it('keeps acknowledged native edit and check deliveries idempotent until forget'
   root = mkdtempSync(join(tmpdir(), 'context-memory-store-'));
   store = new ContextMemoryStore(root);
   const native = 'native/private/id';
-  store.recordRecovery(scope, source, ['a.ts'], native);
+  const editReceipt = store.recordRecovery(scope, source, ['a.ts'], native)!;
   const { task, generation } = store.getBindingHandle(scope, source)!;
-  expect(store.recordCheck(scope, source, 'npm test', 'passed', {}, null, generation, native)).toBe(true);
+  expect(editReceipt).toEqual({ id: task.id, revision: task.revision });
+  expect(store.recordCheckReceipt(scope, source, 'npm test', 'passed', {}, null, generation, native)).toEqual(editReceipt);
   expect(store.recordCheck(scope, source, 'npm test', 'passed', {}, null, generation, native)).toBe(false);
   const ids = store.observations(scope, task.id).map(o => o.id);
   expect(ids).toHaveLength(2);

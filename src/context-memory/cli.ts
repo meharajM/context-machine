@@ -166,15 +166,15 @@ async function main() {
       case 'observe-check': {
         const input = readInput();
         const binding = store.getBindingHandle(scope, source);
-        let recorded = false;
+        let receipt;
         if (binding && binding.task.state !== 'finished') {
           const { task } = binding;
           const paths = [...new Set([...(task.snapshot.paths ?? []), ...store.getRecovery(scope, task.id)])].slice(0, 12);
           const observed = inspectWorkspace(process.cwd(), paths, home);
-          recorded = store.recordCheck(scope, source, input.name, input.result, observed.fingerprint, observed.head, binding.generation,
+          receipt = store.recordCheckReceipt(scope, source, input.name, input.result, observed.fingerprint, observed.head, binding.generation,
             typeof input.eventId === 'string' ? input.eventId : undefined);
         }
-        result = { recorded };
+        result = receipt ? { recorded: true, ...receipt } : { recorded: false };
         break;
       }
       case 'team-draft': {

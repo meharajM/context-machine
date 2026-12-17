@@ -34,6 +34,7 @@ export type Task = {
   fingerprint: unknown;
   updatedAt: string;
 };
+export type CaptureReceipt = { id: string; revision: number };
 
 const encode = (value: unknown) => JSON.stringify(value ?? null);
 const hash = (value: unknown) => createHash('sha256').update(encode(value)).digest('hex');
@@ -294,10 +295,10 @@ export class ContextMemoryStore {
       UNION ALL SELECT 1 FROM events WHERE event=? LIMIT 1`).get(id, receiptPrefix + id);
   }
 
-  recordRecovery(scope: Scope, source: Source, paths: string[], eventOrCreate: string | boolean = true): void {
+  recordRecovery(scope: Scope, source: Source, paths: string[], eventOrCreate: string | boolean = true): CaptureReceipt | undefined {
     const safe = [...new Set(paths.filter(safeRelativePath))].slice(0, 12);
     if (!safe.length) return;
-    this.transaction(() => {
+    return this.transaction(() => {
       if (this.db.prepare('SELECT 1 FROM capture_pauses WHERE scope=? AND client=? AND session=?')
         .get(scopeKey(scope), source.client, source.sessionId)) return;
       const eventId = typeof eventOrCreate === 'string' ? eventOrCreate : undefined;
@@ -313,23 +314,28 @@ export class ContextMemoryStore {
       const insert = this.db.prepare('INSERT INTO observations(id,task,client,session,kind,payload) VALUES(?,?,?,?,?,?)');
       for (const { path, id } of edits) insert.run(id, task.id, source.client, source.sessionId, 'file_changed',
         encode({ path, repoId: scope.repoId, worktreeId: scope.worktreeId, branch: scope.branch }));
+      return { id: task.id, revision: task.revision };
     });
   }
 
   recordCheck(scope: Scope, source: Source, name: string, result: 'passed' | 'failed', fingerprint: Record<string, string | null>, head: string | null, generation: string, nativeEventId?: string): boolean {
+    return !!this.recordCheckReceipt(scope, source, name, result, fingerprint, head, generation, nativeEventId);
+  }
+
+  recordCheckReceipt(scope: Scope, source: Source, name: string, result: 'passed' | 'failed', fingerprint: Record<string, string | null>, head: string | null, generation: string, nativeEventId?: string): CaptureReceipt | undefined {
     if (!/^(?:node --test|npm test|npm run test|pnpm test|pnpm run test|yarn test|bun test)(?: [\w./-]+)*$/.test(name) ||
       name.length > 160 || redactText(name) !== name || (result !== 'passed' && result !== 'failed')) throw new Error('Invalid check');
     return this.transaction(() => {
       const binding = this.getBindingHandle(scope, source);
-      if (!binding || binding.generation !== generation || binding.task.state === 'finished') return false;
+      if (!binding || binding.generation !== generation || binding.task.state === 'finished') return;
       const { task } = binding;
       const id = observationId(scope, source, 'check_result', name, nativeEventId);
-      if (nativeEventId && this.seenObservation(id)) return false;
-      if (!this.reserveObservations(task.id, source, 1)) return false;
+      if (nativeEventId && this.seenObservation(id)) return;
+      if (!this.reserveObservations(task.id, source, 1)) return;
       this.db.prepare('INSERT INTO observations(id,task,client,session,kind,payload) VALUES(?,?,?,?,?,?)')
         .run(id, task.id, source.client, source.sessionId, 'check_result',
           encode({ name, result, fingerprint: encode(fingerprint), head: head ?? "" }));
-      return true;
+      return { id: task.id, revision: task.revision };
     });
   }
 
