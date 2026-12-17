@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
 import { type Stats, chmodSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { safeRelativePath } from './workspace.js';
+import { safeBranchName, safeRelativePath } from './workspace.js';
 import { redactText } from './redact.js';
 import { addProposals, decisionConflicts, resolveDecision, validateProposals, type Decision, type Proposal, type ReviewAction } from './decisions.js';
 
@@ -38,11 +38,17 @@ export type CaptureReceipt = { id: string; revision: number };
 
 const encode = (value: unknown) => JSON.stringify(value ?? null);
 const hash = (value: unknown) => createHash('sha256').update(encode(value)).digest('hex');
-const scopeKey = (scope: Scope) => encode([scope.repoId, scope.worktreeId, scope.branch]);
+const scopeKey = (scope: Scope) => encode([scope.repoId, scope.worktreeId, safeBranchName(scope.branch)]);
+const safeScope = (scope: Scope): Scope => ({ ...scope, branch: safeBranchName(scope.branch),
+  ...(scope.repoName && { repoName: redactText(scope.repoName) }),
+  ...(scope.worktreeName && { worktreeName: redactText(scope.worktreeName) }) });
+const assertSafePaths = (snapshot: Delta, fingerprint: unknown) => {
+  const paths = [...(snapshot.paths ?? []), ...(fingerprint && typeof fingerprint === 'object' ? Object.keys(fingerprint) : [])];
+  if (!paths.every(safeRelativePath)) throw new Error('Invalid relative path');
+};
 
 export function safeCheckPath(path: string): boolean {
-  return safeRelativePath(path) && /^[\w./][\w./-]*$/.test(path) &&
-    !path.split('/').some(part => /^(?:\.ssh|\.aws|\.gnupg|\.npmrc|\.pypirc|\.netrc|\.git-credentials|id_(?:rsa|dsa|ecdsa|ed25519)(?:\..*)?|(?:credentials|secrets?|tokens?)(?:\..*)?)$/i.test(part));
+  return safeRelativePath(path) && /^[\w./][\w./-]*$/.test(path);
 }
 
 export function checkTargets(name: string): string[] {
@@ -59,7 +65,7 @@ const provisionalNext = 'Inspect the changed files and ask the user what goal to
 
 function observationId(scope: Scope, source: Source, kind: string, target: string, nativeId?: string): string {
   if (!nativeId) return randomUUID();
-  const digest = hash([scope.worktreeId, scope.branch, source.client, source.sessionId, kind, target, nativeId]);
+  const digest = hash([scope.worktreeId, safeBranchName(scope.branch), source.client, source.sessionId, kind, target, nativeId]);
   // UUIDv8 keeps these hashed host identifiers compatible with UUID-only evidence handles.
   return digest.slice(0, 8) + '-' + digest.slice(8, 12) + '-8' + digest.slice(13, 16) +
     '-8' + digest.slice(17, 20) + '-' + digest.slice(20, 32);
@@ -309,6 +315,7 @@ export class ContextMemoryStore {
   }
 
   recordRecovery(scope: Scope, source: Source, paths: string[], eventOrCreate: string | boolean = true): CaptureReceipt | undefined {
+    scope = safeScope(scope);
     const safe = [...new Set(paths.filter(safeRelativePath))].slice(0, 12);
     if (!safe.length) return;
     return this.transaction(() => {
@@ -415,9 +422,15 @@ export class ContextMemoryStore {
   }
 
   createTask(scope: Scope, snapshot: Snapshot, source: Source, fingerprint: unknown, newTask = false): Task {
+    assertSafePaths(snapshot, fingerprint);
+    scope = safeScope(scope);
     return this.transaction(() => {
       this.clearCapturePause(scope, source);
       const task = !newTask && this.getBinding(scope, source);
+      if (task && !task.provisional && task.state !== 'finished') {
+        if (task.snapshot.goal !== snapshot.goal) throw new Error('Task already bound. Use --new to start a separate task.');
+        return task;
+      }
       if (!task || !task.provisional || task.state === 'finished')
         return this.insertTask(scope, snapshot, source, fingerprint);
       if (snapshot.goal === unknownGoal) throw new Error('Real goal required to promote recovery');
@@ -456,6 +469,8 @@ export class ContextMemoryStore {
   }
 
   checkpoint(scope: Scope, id: string, expectedRevision: number, eventId: string, delta: Delta, source: Source, fingerprint: unknown, proposals: Proposal[] = [], acknowledged: string[] = []): Task {
+    assertSafePaths(delta, fingerprint);
+    scope = safeScope(scope);
     return this.transaction(() => {
       const task = this.requireTask(scope, id);
       if (eventId.startsWith(receiptPrefix)) throw new Error('Invalid checkpoint handle');

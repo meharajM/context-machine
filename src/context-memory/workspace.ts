@@ -18,6 +18,11 @@ export interface Workspace {
 }
 
 const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
+export const safeBranchName = (branch: string): string =>
+  redactText(branch) === branch ? branch : '(private branch ' + hash(branch) + ')';
+const safeLabel = (name: string): string =>
+  (redactText(name) === name ? name : 'private-' + hash(name).slice(0, 16))
+    .replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 100);
 const git = (cwd: string, args: string[]) => execFileSync('git', ['-C', cwd, ...args], {
   encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 1500, maxBuffer: 1024 * 1024,
 }).trim();
@@ -52,15 +57,15 @@ function repositoryIdentity(root: string, common: string): { repoId: string; rep
       }
     } catch { /* An unavailable remote falls back to the common directory. */ }
   }
-  const label = (name || path.basename(root)).replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 100);
+  const label = safeLabel(name || path.basename(root));
   return { repoId: identity ? hash(identity) : legacyRepoId, repoName: label, legacyRepoId };
 }
 
 export function safeRelativePath(file: string): boolean {
-  return redactText(file) === file && file.length > 0 && file.length <= 300 && !file.includes('\\') &&
+  return typeof file === 'string' && redactText(file) === file && file.length > 0 && file.length <= 300 && !file.includes('\\') &&
     !path.isAbsolute(file) && !/^[a-z]:/i.test(file) && !/[\x00-\x1f]/.test(file) &&
     file.split('/').every(part => part !== '' && part !== '.' && part !== '..') &&
-    !file.split('/').some(part => /^(?:\.env(?:\..*)?|\.git|.*\.(?:pem|key|p12|pfx))$/i.test(part));
+    !file.split('/').some(part => /^(?:\.env(?:\..*)?|\.envrc|\.git|\.ssh|\.aws|\.gnupg|\.kube|\.docker|gcloud|\.npmrc|\.pypirc|\.netrc|\.git-credentials|id_(?:rsa|dsa|ecdsa|ed25519)(?:\..*)?|\.?(?:credentials|secrets?|tokens?|passwords?|service[-_]?account(?:[-_]?key)?)(?:\..*)?|.*\.(?:pem|key|p12|pfx))$/i.test(part));
 }
 
 export function fingerprintFile(root: string, file: string): string | null {
@@ -101,19 +106,19 @@ export function inspectWorkspace(cwd: string, paths: string[] = [], home = proce
     const repoId = hash('folder:' + root);
     const fingerprint: Record<string, string | null> = Object.create(null);
     for (const file of paths) fingerprint[file] = fingerprintFile(root, file);
-    return { repoId, legacyRepoId: repoId, repoName: path.basename(root).replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 100),
-      worktreeId: hash(root), worktreeName: path.basename(root).replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 100),
+    return { repoId, legacyRepoId: repoId, repoName: safeLabel(path.basename(root)),
+      worktreeId: hash(root), worktreeName: safeLabel(path.basename(root)),
       root, branch: '(folder)', head: null, fingerprint };
   }
   const root = fs.realpathSync(top);
   const common = git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
   const identity = repositoryIdentity(root, common);
   const worktreeId = hash(root);
-  const branch = optionalGit(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']) ?? '(detached)';
+  const branch = safeBranchName(optionalGit(root, ['symbolic-ref', '--quiet', '--short', 'HEAD']) ?? '(detached)');
   const head = optionalGit(root, ['rev-parse', '--verify', 'HEAD']);
   const fingerprint: Record<string, string | null> = Object.create(null);
   for (const file of paths) fingerprint[file] = fingerprintFile(root, file);
-  return { ...identity, worktreeId, worktreeName: path.basename(root).replace(/[^a-zA-Z0-9_.-]/g, '_').slice(0, 100),
+  return { ...identity, worktreeId, worktreeName: safeLabel(path.basename(root)),
     root, branch, head, fingerprint };
 }
 

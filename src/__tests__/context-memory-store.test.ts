@@ -77,7 +77,7 @@ it('rejects a stale check after another connection rebinds away and back', () =>
   const before = store.getBindingHandle(scope, source)!;
   const writer = new ContextMemoryStore(root);
   try {
-    const second = writer.createTask(scope, { goal: 'Second' }, source, null);
+    const second = writer.createTask(scope, { goal: 'Second' }, source, null, true);
     writer.bind(scope, first.id, source);
     expect(store.recordCheck(scope, source, 'npm test', 'passed', {}, null, before.generation)).toBe(false);
     expect(store.observations(scope, second.id)).toHaveLength(0);

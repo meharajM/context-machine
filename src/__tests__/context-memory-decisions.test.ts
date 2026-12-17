@@ -77,7 +77,7 @@ it('shares project instructions across worktrees and reviews conflicts explicitl
   expect(guidance).toContain('Use SQLite');
   expect(guidance).toContain('feature-tree');
   expect(guidance).toContain('"conflict":true');
-  const thirdTask = service.start(scope, { goal: 'Choose a database' }, source, {});
+  const thirdTask = service.start(scope, { goal: 'Choose a database' }, source, {}, { newTask: true });
   const third = service.checkpoint(scope, thirdTask.id, 1, 'instruction-3', {}, source, {},
     [{ kind: 'instruction', topic: 'database', choice: 'Use MySQL' }]);
   store.reviewDecision(scope, thirdTask.id, third.revision, third.decisionHistory![0].id, 'override', [original.id, proposed.id]);
