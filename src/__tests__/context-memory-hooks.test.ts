@@ -11,10 +11,11 @@ import { ContextMemoryService } from '../context-memory/service.js';
 describe('ContextMemory resume hooks', () => {
   it('recognizes explicit resume requests with follow-up instructions', () => {
     for (const prompt of ['Continue where I left off. Summarize unverified changes.',
-      'Continue the previous task.', 'Resume the previous work.', 'Pick up where we left off.']) {
+      'Continue the previous task.', 'Resume the previous work.', 'Pick up where we left off.',
+      'contextualize', 'Contextualize this project. Show the next action.']) {
       expect(isResumePrompt(prompt)).toBe(true);
     }
-    for (const prompt of ['Continue writing a poem', 'Resume formatting the file', 'Explain how to continue']) {
+    for (const prompt of ['Continue writing a poem', 'Resume formatting the file', 'Explain how to continue', 'Contextualize this paragraph']) {
       expect(isResumePrompt(prompt)).toBe(false);
     }
   });
@@ -33,6 +34,21 @@ describe('ContextMemory resume hooks', () => {
         expect(output).toContain('Parent session: parent-1');
         expect(handleHook(client, 'SessionStart', { ...payload, session_id: 'bad; command' }, home)).toBe('');
         expect(handleHook(client, 'SessionStart', { ...payload, agent_id: 'child' }, home)).toBe('');
+      }
+    } finally { rmSync(tmp, { recursive: true, force: true }); }
+  });
+  it('asks for a task when contextualizing an enrolled project without saved work', () => {
+    const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'context-memory-empty-')));
+    const repo = join(tmp, 'repo');
+    const home = join(tmp, 'private');
+    try {
+      execFileSync('git', ['init', '-q', repo]);
+      enrollWorkspace(repo, home);
+      for (const client of ['codex', 'claude']) {
+        const output = handleHook(client, 'UserPromptSubmit', {
+          hook_event_name: 'UserPromptSubmit', session_id: 'new', cwd: repo, prompt: 'contextualize'
+        }, home);
+        expect(JSON.parse(output).hookSpecificOutput.additionalContext).toContain('ask the user what they want to continue');
       }
     } finally { rmSync(tmp, { recursive: true, force: true }); }
   });
@@ -57,6 +73,8 @@ describe('ContextMemory resume hooks', () => {
         const output = handleHook(client, 'UserPromptSubmit', payload, home);
         expect(JSON.parse(output).hookSpecificOutput.additionalContext).toContain('file.ts');
         expect(JSON.parse(output).hookSpecificOutput.additionalContext).toContain('Finish retry handling');
+        const contextualized = handleHook(client, 'UserPromptSubmit', { ...payload, prompt: 'contextualize' }, home);
+        expect(JSON.parse(contextualized).hookSpecificOutput.additionalContext).toContain('Finish retry handling');
         expect(handleHook(client, 'UserPromptSubmit', { ...payload, prompt: 'continue writing a poem' }, home)).toBe('');
         expect(handleHook(client, 'UserPromptSubmit', { ...payload, agent_id: 'child' }, home)).toBe('');
         expect(handleHook(client, 'Stop', payload, home)).toBe('');

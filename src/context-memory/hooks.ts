@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { parseClaudeHook, formatClaudeHook } from './adapters/claude.js';
 import { parseCodexHook, formatCodexHook } from './adapters/codex.js';
 import { parseCopilotHook, formatCopilotHook, isCopilotResumeStart } from './adapters/copilot.js';
-import { assertEnrolled, inspectWorkspace, safeRelativePath } from './workspace.js';
+import { assertEnrolled, enrollWorkspace, inspectWorkspace, safeRelativePath } from './workspace.js';
 import { ContextMemoryStore } from './store.js';
 import { renderCurrentBrief, renderStartupRules, ContextMemoryService } from './service.js';
 import type { Scope } from './store.js';
@@ -56,10 +56,11 @@ function consumePending(file: string, scope: Scope): string | undefined {
 }
 
 export function isResumePrompt(prompt: string): boolean {
+  if (/^contextualize(?: (?:this|the|my|our) project)?(?:[.!](?:\s|$)|\s*$)/i.test(prompt.trim())) return true;
   return /^(?:continue(?: where (?:i|we) left off| (?:the|my|our|this) (?:previous |last |same )?(?:task|work|project))?|resume(?: (?:my |the |our |this )?(?:previous |last |same )?(?:task|work|project))?|pick up where (?:i|we) left off)(?:[.!](?:\s|$)|\s*$)/i.test(prompt.trim());
 }
 
-export function handleHook(client: string, event: string, input: unknown, home: string): string {
+export function handleHook(client: string, event: string, input: unknown, home: string, global = false): string {
   if (!['codex', 'claude', 'copilot', 'opencode'].includes(client)) return '';
   if (client === 'copilot' && (event === 'subagentStart' || event === 'SubagentStart')) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) return '';
@@ -95,12 +96,13 @@ export function handleHook(client: string, event: string, input: unknown, home: 
     !!hook.paths?.length;
   if (!start && !newTask && !resume && !edit && !promptResume && !(copilotPrompt && hasPending) && !deliverPending) return '';
   const workspace = inspectWorkspace(hook.cwd, [], home);
+  if (global) enrollWorkspace(workspace.root, home);
   assertEnrolled(workspace, home);
   const scope = { repoId: workspace.repoId, repoName: workspace.repoName, worktreeId: workspace.worktreeId, worktreeName: workspace.worktreeName,
     branch: workspace.branch === '(detached)' ? '(detached):' + workspace.head : workspace.branch };
   let directive = '';
   if (start) {
-    directive = 'At session start, launch the context-machine-memory subagent in background when supported, before running any Context Machine Memory commands. Delegate Context Machine Memory skill and checkpoint tool calls to it. Send concise goals, decisions, checks and next actions at milestones. Do not copy transcripts or secrets. Continue the main task without waiting for receipts. Include these exact CLI arguments in the subagent prompt --client ' + client + ' --session ' + hook.sessionId + '. Never inspect environment variables for session identity. Parent client: ' + client + '. Parent session: ' + hook.sessionId + '.';
+    directive = 'When the user says contextualize or continue, use the context-machine-memory and contextengine skills to retrieve relevant project context. Prefer available MCP tools and resources, and use the CLI fallback described in the skill when unavailable. At session start, launch the context-machine-memory subagent in background when supported, before running any Context Machine Memory commands. Delegate Context Machine Memory skill and checkpoint tool calls to it. Send concise goals, decisions, checks and next actions at milestones. Do not copy transcripts or secrets. Continue the main task without waiting for receipts. Include these exact CLI arguments in the subagent prompt --client ' + client + ' --session ' + hook.sessionId + '. Never inspect environment variables for session identity. Parent client: ' + client + '. Parent session: ' + hook.sessionId + '.';
   }
   const source = { client, sessionId: hook.sessionId };
   const store = new ContextMemoryStore(home);
@@ -131,7 +133,7 @@ export function handleHook(client: string, event: string, input: unknown, home: 
     }
     if (edit) {
       const paths = (hook.paths || []).map(file => {
-        const absolute = path.resolve(hook.cwd, file);
+        const absolute = path.resolve(fs.realpathSync(hook.cwd), file);
         return path.relative(workspace.root, absolute).split(path.sep).join('/');
       }).filter(safeRelativePath);
       // A successful root edit can establish a minimal recovery task even if
@@ -154,7 +156,9 @@ export function handleHook(client: string, event: string, input: unknown, home: 
       selection = new ContextMemoryService(store).resume(scope, source);
     }
     if (!selection.task && !selection.choices) {
-      return directive ? formatCopilotHook(event, directive) : '';
+      const context = directive || (resume || promptResume ?
+        'No saved Context Machine task was found for this project. Use the contextengine skill to check relevant shared notes through MCP or the CLI fallback. If no relevant notes exist, ask the user what they want to continue. Earlier sessions are available only if their context was saved.' : '');
+      return (client === 'copilot' ? formatCopilotHook : client === 'codex' ? formatCodexHook : formatClaudeHook)(event, context);
     }
     let brief: string;
     if (selection.task) {
@@ -165,6 +169,7 @@ export function handleHook(client: string, event: string, input: unknown, home: 
     }
     if (copilotResume && hook.prompt) markPending(pending, scope, 'delivered:' + promptDigest(hook.prompt));
     return (client === 'copilot' ? formatCopilotHook : client === 'codex' ? formatCodexHook : formatClaudeHook)(
-      event, directive ? directive + '\n\n' + brief : brief);
+      event, directive ? directive + '\n\n' + brief : (resume || promptResume ?
+        'Use the contextengine skill to check relevant shared notes through MCP or the CLI fallback.\n\n' : '') + brief);
   } finally { store.close(); }
 }

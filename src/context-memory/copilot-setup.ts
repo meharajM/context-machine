@@ -5,7 +5,7 @@ import { copilotAgent } from './adapters/copilot.js';
 import { installedSkill } from './setup.js';
 
 export type CopilotSetupOptions = {
-  cwd: string; node: string; cli: string; skill: string; client: 'copilot'; dryRun?: boolean;
+  cwd: string; node: string; cli: string; skill: string; client: 'copilot'; dryRun?: boolean; global?: boolean;
 };
 
 type Entry = { file: string; content: string };
@@ -19,12 +19,12 @@ function entries(o: CopilotSetupOptions): Entry[] {
     if (!path.isAbsolute(p) || !fs.statSync(p).isFile()) throw new Error('Expected existing absolute file paths');
   }
   const hooks = Object.fromEntries(['sessionStart', 'userPromptSubmitted', 'postToolUse', 'subagentStart', 'agentStop'].map(event => [
-    event, [{ type: 'command', command: [o.node, o.cli, 'hook', 'copilot', event].map(quote).join(' '), timeoutSec: 3 }],
+    event, [{ type: 'command', command: [o.node, o.cli, 'hook', 'copilot', event, ...(o.global ? ['--global'] : [])].map(quote).join(' '), timeoutSec: 3 }],
   ]));
   return [
-    { file: '.github/hooks/context-machine-memory.json', content: JSON.stringify({ version: 1, hooks }, null, 2) + '\n' },
-    { file: '.github/skills/context-machine-memory/SKILL.md', content: installedSkill(o) },
-    { file: '.github/agents/context-machine-memory.agent.md', content: copilotAgent(o.node, o.cli) },
+    { file: (o.global ? '.copilot' : '.github') + '/hooks/context-machine-memory.json', content: JSON.stringify({ version: 1, hooks }, null, 2) + '\n' },
+    { file: (o.global ? '.copilot' : '.github') + '/skills/context-machine-memory/SKILL.md', content: installedSkill(o) },
+    { file: (o.global ? '.copilot' : '.github') + '/agents/context-machine-memory.agent.md', content: copilotAgent(o.node, o.cli) },
   ];
 }
 

@@ -20,13 +20,13 @@ The agent can compare that brief with the current files. If several tasks are op
 
 ## Install local memory
 
-Use Git, npm and Node.js 24+ on macOS or Linux. Run this from the project folder where you want memory. Git projects resolve to their repository root from subfolders. For a folder without Git, run setup at the intended project root once.
+Use Git, npm and Node.js 24+ on macOS or Linux. Run this once to configure your user account across projects.
 
 ```sh
 npx --yes @mhrj/context-machine setup
 ```
 
-Press Enter to configure detected agents, or select numbers. Review the project hooks and approve them in your agent. Setup writes integration files in the current worktree. They may appear in Git status. Repeat setup in each worktree that needs hooks.
+Press Enter to configure detected agents, or select numbers. Review and trust the user hooks in your agent, then start a new session. Open any project and say `contextualize` or `continue`. Global setup keeps integration files outside your repositories. Memory is stored locally and shared across sessions and agents on the same machine.
 
 This one command installs the three parts together for each selected agent: personal checkpoint hooks, the ContextEngine MCP server configuration, and the team memory skills. Personal checkpoints remain in `~/.context-machine-memory`; ContextEngine project notes use their separate `~/.contextengine` store by default. Skills provide workflows and do not publish either store automatically.
 

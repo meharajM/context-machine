@@ -25,11 +25,11 @@ For multiple open tasks, resume with the selected ID. Use `context-machine-memor
 
 ## Agent setup
 
-From the enrolled project, run `context-machine-memory setup --client codex --dry-run` or substitute `claude`, `copilot` or `opencode`. Review the paths, then repeat without `--dry-run` to install project hooks and the skill. Run `context-machine-memory doctor --client codex` to inspect wiring. Use `context-machine-memory uninstall --client codex` to remove owned wiring. Uninstall leaves stored tasks intact.
+Run `context-machine-memory setup --client codex --dry-run` or substitute `claude`, `copilot` or `opencode`. Review the paths, then repeat without `--dry-run` to install user hooks and skills. Run `context-machine-memory doctor --client codex` to inspect wiring. Use `context-machine-memory uninstall --client codex` to remove owned wiring. Uninstall leaves stored tasks intact. Add `--project` when removing an older project installation.
 
 For Copilot CLI, trust the project folder before expecting repository hooks to run. Review the installed files and host trust prompts. OpenCode uses the model selected in your own project or session.
 
-The wizard installs the runtime in `~/.context-machine-cli`. Generated hooks and agent definitions use absolute paths. Rerun setup if Node moves. Run setup separately in each worktree that needs hooks. Integration files may appear in Git status. Keep machine-specific files out of shared commits.
+The wizard installs the runtime in `~/.context-machine-cli`. Generated hooks and agent definitions use absolute paths. Rerun setup if Node moves. Global setup stores integration files in user configuration directories and identifies projects when hooks run. It does not write integration files into repositories.
 
 The prompt hook recognizes explicit resume phrases. For Copilot, a new session can receive the brief at session start. In an active chat, the next successful tool result carries the brief after an explicit resume request. If no tool runs, use the CLI to resume. Unrelated prompts receive no brief. Hooks require a host version that supports the configured events and may require project trust or approval. For Copilot, the first recognized successful file edit creates a minimal recovery task when the session has no binding. The helper can enrich it with goals, decisions and checks through the skill or CLI. Other clients still rely on a saved task for recovery. An unexpected exit can recover only previously saved information and observed file metadata. Hosted agents may transmit retrieved context to their model provider.
 
@@ -132,7 +132,7 @@ For a reusable accepted decision with a reason, `team-draft TASK_ID DECISION_ID`
 
 ## Project instructions across branches
 
-The normalized `origin` remote identifies the project across local clones and worktrees. Without a usable remote, the Git common directory identifies the project. For a folder outside Git, setup uses the absolute folder path as its identity and resolves enrolled subfolders to that root. Moving the folder or initializing Git changes its identity, so existing folder memory will not automatically appear under the new identity. Existing directory-based Git records are adopted when the original checkout is opened. Changing the remote changes the project identity. Enroll once with `context-machine-memory enroll`.
+The normalized `origin` remote identifies the project across local clones and worktrees. Without a usable remote, the Git common directory identifies the project. For a folder outside Git, setup uses the absolute folder path as its identity and resolves enrolled subfolders to that root. Moving the folder or initializing Git changes its identity, so existing folder memory will not automatically appear under the new identity. Existing directory-based Git records are adopted when the original checkout is opened. Changing the remote changes the project identity. Global hooks enroll projects automatically.
 
 Use `context-machine-memory rules` to see active and pending instructions, their scope and their source branch and worktree. Instructions are project-wide by default. Agents can explicitly scope an instruction to a branch, worktree, task or repository-relative path. Path rules should be checked for the target file before editing.
 

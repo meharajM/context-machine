@@ -11,12 +11,25 @@ const manifest = JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf
 fs.rmSync(dist, { recursive: true, force: true });
 fs.mkdirSync(dist, { recursive: true });
 const runtime = path.join(dist, 'build/context-memory');
+const bundledPackages = new Set();
 for (const entry of ['cli', 'redact']) {
-  await build({ entryPoints: [path.join(root, 'src/context-memory', entry + '.ts')],
+  const result = await build({ entryPoints: [path.join(root, 'src/context-memory', entry + '.ts')],
+    absWorkingDir: root,
     outfile: path.join(runtime, entry + '.js'),
-    bundle: true, platform: 'node', format: 'esm', target: 'node24', legalComments: 'eof',
+    bundle: true, platform: 'node', format: 'esm', target: 'node24', legalComments: 'eof', metafile: true,
+    banner: entry === 'cli' ? { js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);' } : undefined,
     alias: { 'jsonc-parser': path.join(root, 'node_modules/jsonc-parser/lib/esm/main.js') } });
+  for (const input of Object.keys(result.metafile.inputs)) {
+    const match = /^(.*(?:^|\/)node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(input);
+    if (match) bundledPackages.add(path.resolve(root, match[1]));
+  }
 }
+const licenses = [];
+for (const directory of [...bundledPackages].sort()) {
+  const license = fs.readdirSync(directory).find(file => /^licen[cs]e(?:\.(?:md|txt))?$/i.test(file));
+  if (license) licenses.push(path.basename(directory) + '\n\n' + fs.readFileSync(path.join(directory, license), 'utf8'));
+}
+fs.writeFileSync(path.join(dist, 'THIRD-PARTY-LICENSES.txt'), licenses.join('\n\n'));
 fs.chmodSync(path.join(runtime, 'cli.js'), 0o755);
 const redactorSha256 = createHash('sha256').update(fs.readFileSync(path.join(runtime, 'redact.js'))).digest('hex');
 for (const file of ['skills/context-machine-memory/SKILL.md', 'integrations/opencode/context-memory.js',

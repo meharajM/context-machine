@@ -39,7 +39,7 @@ const { values } = parseArgs({
 const config = await loadConfig(typeof values.root === 'string' ? values.root : undefined);
 const server = new McpServer({
   name: 'contextengine-mcp',
-  version: '0.1.4',
+  version: '0.1.5',
 });
 
 server.registerResource(

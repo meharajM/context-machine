@@ -17,7 +17,7 @@ it('uses a canonical runtime path when the home directory is a symlink', () => {
     const pkg = path.join(root, 'package');
     const companion = 'build/context-memory/redact.js';
     const redactorSha256 = createHash('sha256').update(companion).digest('hex');
-    const files = ['package.json', 'build/context-memory/cli.js', companion, 'skills/context-machine-memory/SKILL.md',
+    const files = ['package.json', 'THIRD-PARTY-LICENSES.txt', 'build/context-memory/cli.js', companion, 'skills/context-machine-memory/SKILL.md',
       'integrations/opencode/context-memory.js', 'integrations/opencode/context-machine-memory.md'];
     for (const file of files) {
       const target = path.join(pkg, file);

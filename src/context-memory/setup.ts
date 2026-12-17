@@ -9,6 +9,7 @@ export interface SetupOptions {
   skill: string;
   client: 'codex' | 'claude';
   dryRun?: boolean;
+  global?: boolean;
 }
 
 type JsonObject = Record<string, unknown>;
@@ -54,7 +55,7 @@ function readConfig(file: string): JsonObject {
 }
 
 function command(options: SetupOptions, event: string): string {
-  return [options.node, options.cli, 'hook', options.client, event].map(quote).join(' ');
+  return [options.node, options.cli, 'hook', options.client, event, ...(options.global ? ['--global'] : [])].map(quote).join(' ');
 }
 
 function update(config: JsonObject, options: SetupOptions, remove: boolean): JsonObject {

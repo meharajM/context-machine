@@ -1,6 +1,6 @@
 {
   "name": "@mhrj/contextengine-mcp",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "mcpName": "io.github.meharajM/contextengine-mcp",
   "description": "MCP server for AI coding agents to search project memory, record debugging outcomes and review changes to Markdown notes.",
   "homepage": "https://meharajm.github.io/context-machine/#tools",
@@ -42,6 +42,7 @@
     "lint": "tsc -p tsconfig.typecheck.json",
     "smoke:mcp": "tsx scripts/mcp-smoke.ts",
     "smoke:package": "tsx scripts/package-smoke.ts",
+    "smoke:global": "node scripts/global-install-smoke.mjs",
     "smoke:protocol": "tsx scripts/mcp-protocol-smoke.ts",
     "smoke:gdrive": "tsx scripts/gdrive-live-smoke.ts",
     "start": "node build/index.js",
@@ -49,7 +50,7 @@
     "test:integration": "vitest run src/__tests__/mcp-integration.test.ts src/__tests__/mcp-protocol.test.ts src/__tests__/concurrency.test.ts",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "verify": "npm run lint && npm test && npm run build && npm run smoke:mcp && npm run smoke:protocol && npm run smoke:package",
+    "verify": "npm run lint && npm test && npm run build && npm run smoke:mcp && npm run smoke:protocol && npm run smoke:package && npm run smoke:global",
     "prepublishOnly": "npm run build"
   },
   "publishConfig": {

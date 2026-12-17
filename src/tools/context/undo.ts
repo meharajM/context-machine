@@ -14,7 +14,8 @@ export async function undoContextPatch(
 
   try {
     const raw = await fs.readFile(backupPath, 'utf-8');
-    const { data } = matter(raw);
+    const rejectJavaScript = () => { throw new Error('JavaScript front matter is not supported'); };
+    const { data } = matter(raw, { engines: { javascript: rejectJavaScript, js: rejectJavaScript } });
     const tempPath = `${filePath}.tmp.${Date.now()}`;
     await fs.writeFile(tempPath, raw, 'utf-8');
     await fs.rename(tempPath, filePath);

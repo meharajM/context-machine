@@ -140,11 +140,11 @@ async function smokePackedCli(cwd: string, tmpDir: string) {
   await execFileAsync('npm', ['install', path.join(root, filename)], { cwd: tmpDir, env });
   const pkg = path.join(tmpDir, 'node_modules', '@mhrj', 'context-machine');
   const mcp = path.join(tmpDir, 'node_modules', '@mhrj', 'contextengine-mcp', 'package.json');
-  assert.equal(JSON.parse(await fs.readFile(mcp, 'utf8')).version, '0.1.4');
-  assert.equal(JSON.parse(await fs.readFile(path.join(pkg, 'package.json'), 'utf8')).dependencies['@mhrj/contextengine-mcp'], '0.1.4');
+  assert.equal(JSON.parse(await fs.readFile(mcp, 'utf8')).version, '0.1.5');
+  assert.equal(JSON.parse(await fs.readFile(path.join(pkg, 'package.json'), 'utf8')).dependencies['@mhrj/contextengine-mcp'], '0.1.5');
   const launcher = path.join(pkg, 'dist/build/context-memory/cli.js');
-  const setup = ['setup', '--client', 'opencode'];
-  const doctor = ['doctor', '--client', 'opencode'];
+  const setup = ['setup', '--client', 'opencode', '--project'];
+  const doctor = ['doctor', '--client', 'opencode', '--project'];
   const dryDoctor = [...doctor, '--dry-run'];
   const run = (cli: string, args: string[], input?: object) =>
     execFileSync(process.execPath, [cli, ...args], { cwd: repo, env, encoding: 'utf8',
@@ -156,7 +156,7 @@ async function smokePackedCli(cwd: string, tmpDir: string) {
   run(launcher, setup);
   assert.deepEqual(JSON.parse(run(launcher, setup)), { memory: [], bundled: [] });
   const config = path.join(repo, 'opencode.jsonc');
-  assert.match(await fs.readFile(config, 'utf8'), /@mhrj\/contextengine-mcp@0\.1\.4/);
+  assert.match(await fs.readFile(config, 'utf8'), /@mhrj\/contextengine-mcp@0\.1\.5/);
   const command = JSON.parse(await fs.readFile(config, 'utf8')).mcp.contextengine.command as string[];
   const configuredMcp = new RawMcpClient({ command: command[0], args: [...command.slice(1), '--root', path.join(root, 'mcp-memory')],
     cwd: repo, env: { ...env, npm_config_offline: 'true' }, stderr: 'pipe', shell: process.platform === 'win32' });

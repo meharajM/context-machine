@@ -15,7 +15,7 @@ const runtimeRedactor = 'build/context-memory/redact.js';
 const clients = ['codex', 'claude', 'opencode', 'copilot'] as const;
 type Client = typeof clients[number];
 function runtimeFiles(root: string): string[] {
-  const files = ['package.json', 'build/context-memory/cli.js', runtimeRedactor, 'skills/context-machine-memory/SKILL.md',
+  const files = ['package.json', 'THIRD-PARTY-LICENSES.txt', 'build/context-memory/cli.js', runtimeRedactor, 'skills/context-machine-memory/SKILL.md',
     'integrations/opencode/context-memory.js', 'integrations/opencode/context-machine-memory.md'];
   for (const skill of ['contextengine', 'team-project-memory', 'team-memory-search', 'team-memory-capture', 'team-memory-maintenance']) {
     const directory = path.join(root, 'skills', skill);
@@ -156,9 +156,9 @@ export function detectAgents(): Record<Client, string[]> {
   return found;
 }
 
-export async function setupWizard(cli: string, home: string, yes: boolean, dryRun: boolean): Promise<void> {
+export async function setupWizard(cli: string, home: string, yes: boolean, dryRun: boolean, global = true): Promise<void> {
   if (process.platform === 'win32') throw new Error('Project hooks currently require macOS or Linux');
-  const workspace = inspectWorkspace(process.cwd(), [], home);
+  const workspace = global ? { root: os.homedir(), repoName: 'all projects' } : inspectWorkspace(process.cwd(), [], home);
   const found = detectAgents();
   const detected = clients.filter(client => found[client].length);
   console.log('Context Machine setup for ' + workspace.repoName);
@@ -182,17 +182,19 @@ export async function setupWizard(cli: string, home: string, yes: boolean, dryRu
   if (!selected.length) throw new Error('No agents selected. Use setup --client codex|claude|opencode|copilot to choose one');
   const skillsRoot = path.resolve(path.dirname(cli), '../../skills');
   const componentPreviews = new Map(selected.map(client => [client,
-    installAgentComponents({ cwd: workspace.root, client, skillsRoot, dryRun: true })]));
+    installAgentComponents({ cwd: workspace.root, client, skillsRoot, global, dryRun: true })]));
+  if (global && selected.includes('copilot'))
+    installAgentComponents({ cwd: workspace.root, client: 'copilot', skillsRoot, global, vscode: true, dryRun: true });
   if (dryRun) {
-    console.log('Would enroll ' + workspace.root + ' and configure ' + selected.join(', '));
+    console.log(global ? 'Would configure globally: ' + selected.join(', ') : 'Would enroll ' + workspace.root + ' and configure ' + selected.join(', '));
     for (const client of selected) {
       const files = componentPreviews.get(client) || [];
       console.log(`${client}: would install team skills and ContextEngine MCP (${files.length} component files)`);
     }
     return;
   }
-  enrollWorkspace(workspace.root, home);
-  const common = { cwd: workspace.root, node: process.execPath, cli,
+  if (!global) enrollWorkspace(workspace.root, home);
+  const common = { cwd: workspace.root, node: process.execPath, cli, global,
     skill: path.resolve(path.dirname(cli), '../../skills/context-machine-memory/SKILL.md') };
   for (const client of selected) {
     let memoryInstalled = true;
@@ -207,7 +209,8 @@ export async function setupWizard(cli: string, home: string, yes: boolean, dryRu
     }
     if (!memoryInstalled) continue;
     try {
-      const changes = installAgentComponents({ cwd: workspace.root, client, skillsRoot });
+      const changes = installAgentComponents({ cwd: workspace.root, client, skillsRoot, global });
+      if (global && client === 'copilot') changes.push(...installAgentComponents({ cwd: workspace.root, client, skillsRoot, global, vscode: true }));
       console.log(`${client}: installed team skills and ContextEngine MCP (${changes.length} files changed)`);
     } catch (error) {
       console.error(`${client}: bundled components failed: ${error instanceof Error ? error.message : 'setup failed'}`);

@@ -6,10 +6,11 @@ import { dirname, join, relative, resolve, isAbsolute, win32 } from 'node:path';
 const node = '__CONTEXT_MEMORY_NODE__';
 const cli = '__CONTEXT_MEMORY_CLI__';
 const redactorSha256 = '__CONTEXT_MEMORY_REDACTOR_SHA256__';
+const scope = '__CONTEXT_MEMORY_SCOPE__';
 const timeoutMs = 1500;
 const digest = text => createHash('sha256').update(text).digest('hex');
 const isNewTask = text => /^(?:new task\b|start (?:a )?new task\b|switch to (?:a )?new task\b)/i.test(text.trim());
-const isResume = text => /^(?:continue(?: where (?:i|we) left off| (?:the|my|our|this) (?:previous |last |same )?(?:task|work|project))?|resume(?: (?:my |the |our |this )?(?:previous |last |same )?(?:task|work|project))?|pick up where (?:i|we) left off)(?:[.!](?:\s|$)|\s*$)/i.test(text.trim());
+const isResume = text => /^contextualize(?: (?:this|the|my|our) project)?(?:[.!](?:\s|$)|\s*$)/i.test(text.trim()) || /^(?:continue(?: where (?:i|we) left off| (?:the|my|our|this) (?:previous |last |same )?(?:task|work|project))?|resume(?: (?:my |the |our |this )?(?:previous |last |same )?(?:task|work|project))?|pick up where (?:i|we) left off)(?:[.!](?:\s|$)|\s*$)/i.test(text.trim());
 
 async function loadRedactor() {
   try {
@@ -38,7 +39,7 @@ export default {
       child.stdin.on('error', () => {});
       child.stdin.end(input === undefined ? undefined : JSON.stringify(input));
     });
-    const hook = (event, payload) => run(['hook', 'opencode', event], payload);
+    const hook = (event, payload) => run(['hook', 'opencode', event, ...(scope && scope !== '__CONTEXT_MEMORY_SCOPE__' ? [scope] : [])], payload);
     const payload = (event, session, extra) => ({
       hook_event_name: event, session_id: session, cwd: directory, ...extra,
     });

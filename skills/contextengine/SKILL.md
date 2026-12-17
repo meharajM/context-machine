@@ -4,11 +4,13 @@ description: Use the local-first ContextEngine MCP layer for shared project memo
 license: MIT
 metadata:
   author: meharajM
-  version: "0.1.2"
+  version: "0.1.3"
   repository: meharajM/context-machine
 ---
 
 # ContextEngine MCP
+
+Prefer the ContextEngine MCP tools and resources when available. If the server is unavailable, use the Context Machine CLI with `context-machine-memory engine read PROJECT` or `engine search PROJECT QUERY`. For an approved shared capture, use `engine append PROJECT TOPIC` with JSON containing `text` on stdin. Ask before writing shared notes. The personal task store remains available through `context-machine-memory resume` and `checkpoint`.
 
 Search project notes, record outcomes and propose reviewable changes through the ContextEngine MCP server. See the [server reference](https://github.com/meharajM/context-machine/blob/main/docs/contextengine-mcp.md) for setup.
 
@@ -48,6 +50,8 @@ Search project notes, record outcomes and propose reviewable changes through the
 | `get_tool_suggestions` | Looking for fallback tool ideas. |
 
 ## Rules
+
+When MCP is unavailable, the local CLI supports note operations with `engine read`, `search`, `init`, `append`, `log`, `propose`, `list`, `compact`, `apply`, `reject`, and `undo`. Run `context-machine-memory engine ACTION PROJECT` with the topic, query or patch ID where required. Supply JSON on stdin for writes. `log` takes `sessionId` and `outcome`, `propose` takes `sessionId` and `content`, and `compact` takes `summary`. Require explicit user approval and `--confirm` for compact, apply, reject and undo. Use the command path provided by the context-machine-memory skill.
 
 1. Start with `read_context` before making project-context decisions.
 2. Use `append_capture` and `log_agent_outcome` for append-only factual writes.

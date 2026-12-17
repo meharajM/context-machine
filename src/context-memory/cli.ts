@@ -37,17 +37,23 @@ function readInput(limit = 8192): Record<string, any> {
 
 async function main() {
   process.umask(0o077);
+  if (process.argv[2] === 'engine') {
+    const { runEngine } = await import('./engine-cli.js');
+    console.log(await runEngine(process.argv.slice(3), () => readInput(262144)));
+    return;
+  }
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { new: { type: 'boolean' }, client: { type: 'string' }, session: { type: 'string' }, 'legacy-home': { type: 'string' }, 'dry-run': { type: 'boolean' }, confirm: { type: 'boolean' }, yes: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
+    options: { new: { type: 'boolean' }, global: { type: 'boolean' }, project: { type: 'boolean' }, client: { type: 'string' }, session: { type: 'string' }, 'legacy-home': { type: 'string' }, 'dry-run': { type: 'boolean' }, confirm: { type: 'boolean' }, yes: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } },
   });
   const [command, id] = positionals;
   if (values.new && command !== 'start') throw new Error('--new requires start');
   const home = path.resolve(process.env.CONTEXT_MEMORY_HOME || path.join(os.homedir(), '.context-machine-memory'));
   if (values.help) {
     console.log('Context Machine Memory\n\nRun without arguments in a Git project to open setup.\n' +
-      '  setup [--yes] [--dry-run]       Configure detected agents\n' +
-      '  setup --client NAME             Configure one agent after enrollment\n' +
+      '  setup [--yes] [--dry-run]       Configure detected agents globally\n' +
+      '  setup --client NAME             Configure one agent globally\n' +
+      '  --project                       Use project configuration instead\n' +
       '  start [--new]                   Save a goal or explicitly start a separate task\n' +
       '  enroll                          Enroll the current project\n' +
       '  doctor --client NAME            Inspect an integration\n' +
@@ -74,7 +80,7 @@ async function main() {
     }
   }
   if ((!command && (process.stdin.isTTY || values.yes)) || (command === 'setup' && !values.client)) {
-    try { await setupWizard(fileURLToPath(import.meta.url), home, !!values.yes, !!values['dry-run']); }
+    try { await setupWizard(fileURLToPath(import.meta.url), home, !!values.yes, !!values['dry-run'], !values.project); }
     catch (error) {
       console.error(error instanceof Error ? error.message : 'Setup failed');
       process.exitCode = 1;
@@ -90,7 +96,7 @@ async function main() {
   if (command === 'hook') {
     try {
       const input = readInput(1024 * 1024);
-      const output = handleHook(id || '', positionals[2] || '', input, home);
+        const output = handleHook(id || '', positionals[2] || '', input, home, !!values.global);
       if (output) console.log(output);
     } catch { /* Hooks must never interrupt the host. */ }
     return;
@@ -100,16 +106,25 @@ async function main() {
     if (client !== 'codex' && client !== 'claude' && client !== 'copilot' && client !== 'opencode') throw new Error('Client required');
     const cli = fileURLToPath(import.meta.url);
     const root = path.resolve(path.dirname(cli), '../..');
-    const common = { cwd: process.cwd(), node: process.execPath, cli,
+    const global = !values.project;
+    const cwd = global ? os.homedir() : process.cwd();
+    const common = { cwd, global, node: process.execPath, cli,
       skill: path.join(root, 'skills/context-machine-memory/SKILL.md'), dryRun: values['dry-run'] };
     let result: unknown;
-    const components = { cwd: process.cwd(), client: client as ComponentClient, skillsRoot: path.join(root, 'skills'), dryRun: values['dry-run'] };
-    if (command === 'setup') installAgentComponents({ ...components, dryRun: true });
+    const components = { cwd, global, client: client as ComponentClient, skillsRoot: path.join(root, 'skills'), dryRun: values['dry-run'] };
+    if (command === 'setup') {
+      installAgentComponents({ ...components, dryRun: true });
+      if (global && client === 'copilot') installAgentComponents({ ...components, vscode: true, dryRun: true });
+    }
     if (client === 'copilot') {
       const options = { ...common, client } as const;
       const memory = command === 'setup' ? setupCopilotContextMemory(options) : command === 'uninstall' ? uninstallCopilotContextMemory(options) : doctorCopilotContextMemory(options);
       const bundled = command === 'setup' ? installAgentComponents(components) : command === 'uninstall' ? uninstallAgentComponents(components) : doctorAgentComponents(components);
-      result = { memory, bundled };
+      if (global && command === 'setup' && Array.isArray(bundled)) bundled.push(...installAgentComponents({ ...components, vscode: true }));
+      if (global && command === 'doctor') {
+        const vscode = doctorAgentComponents({ ...components, vscode: true });
+        result = { memory, bundled, vscode };
+      } else result = { memory, bundled };
     } else if (client === 'opencode') {
       const options = { ...common, client } as const;
       const memory = command === 'setup' ? setupOpenCodeContextMemory(options) : command === 'uninstall' ? uninstallOpenCodeContextMemory(options) : doctorOpenCodeContextMemory(options);

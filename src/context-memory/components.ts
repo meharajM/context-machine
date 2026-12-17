@@ -9,6 +9,8 @@ export interface ComponentOptions {
   client: ComponentClient;
   skillsRoot: string;
   dryRun?: boolean;
+  global?: boolean;
+  vscode?: boolean;
 }
 
 const skillNames = ['contextengine', 'team-project-memory', 'team-memory-search', 'team-memory-capture', 'team-memory-maintenance'];
@@ -16,8 +18,9 @@ const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const clients: ComponentClient[] = ['codex', 'claude', 'opencode', 'copilot'];
 const codexStart = '# >>> Context Machine managed MCP server';
 const codexEnd = '# <<< Context Machine managed MCP server';
-const mcpPackage = '@mhrj/contextengine-mcp@0.1.4';
+const mcpPackage = '@mhrj/contextengine-mcp@0.1.5';
 const legacyMcpPackage = '@mhrj/contextengine-mcp';
+const previousMcpPackage = '@mhrj/contextengine-mcp@0.1.4';
 const mcpCommand = ['npx', '-y', mcpPackage];
 
 type McpRecord = { clients: ComponentClient[]; owned: boolean; entryHash: string; contentHash: string; fileCreated: boolean };
@@ -79,8 +82,7 @@ function readState(file: string): InstallState {
   for (const [client, files] of Object.entries(state.skills)) {
     if (!clients.includes(client as ComponentClient) || !object(files) ||
         Object.entries(files).some(([relative, digest]) => typeof digest !== 'string' || !/^[a-f0-9]{64}$/.test(digest) ||
-          !relative.startsWith(skillBase(client as ComponentClient) + '/') ||
-          !skillNames.some(skill => relative.startsWith(`${skillBase(client as ComponentClient)}/${skill}/`)) ||
+          ![false, true].some(global => skillNames.some(skill => relative.startsWith(`${skillBase(client as ComponentClient, global)}/${skill}/`))) ||
           !safeStatePath(relative)))
       throw new Error('Invalid Context Machine skill state');
   }
@@ -89,7 +91,8 @@ function readState(file: string): InstallState {
         typeof record.owned !== 'boolean' || typeof record.fileCreated !== 'boolean' ||
         typeof record.entryHash !== 'string' || (record.owned ? !/^[a-f0-9]{64}$/.test(record.entryHash) : record.entryHash !== '' && !/^[a-f0-9]{64}$/.test(record.entryHash)) ||
         typeof record.contentHash !== 'string' || !/^[a-f0-9]{64}$/.test(record.contentHash) ||
-        !['.codex/config.toml', '.mcp.json', 'opencode.json', 'opencode.jsonc'].includes(relative) ||
+        !['.codex/config.toml', '.mcp.json', 'opencode.json', 'opencode.jsonc', '.claude.json', '.copilot/mcp-config.json',
+          '.config/opencode/opencode.json', '.config/opencode/opencode.jsonc', vscodeConfig()].includes(relative) ||
         !safeStatePath(relative))
       throw new Error('Invalid Context Machine MCP state');
   }
@@ -101,8 +104,14 @@ function safeStatePath(relative: string): boolean {
     !relative.includes('\\') && !relative.split('/').some(part => part === '..' || part === '.');
 }
 
-function skillBase(client: ComponentClient): string {
+function skillBase(client: ComponentClient, global = false): string {
+  if (global && client === 'opencode') return '.config/opencode/skills';
+  if (global && client === 'copilot') return '.copilot/skills';
   return ({ codex: '.agents/skills', claude: '.claude/skills', opencode: '.opencode/skills', copilot: '.github/skills' })[client];
+}
+
+function vscodeConfig(): string {
+  return process.platform === 'darwin' ? 'Library/Application Support/Code/User/mcp.json' : '.config/Code/User/mcp.json';
 }
 
 function collectSkills(skillsRoot: string): Map<string, string> {
@@ -124,7 +133,11 @@ function collectSkills(skillsRoot: string): Map<string, string> {
   return result;
 }
 
-function mcpPath(root: string, client: ComponentClient): string {
+function mcpPath(root: string, client: ComponentClient, global = false, vscode = false): string {
+  if (global && vscode) return path.join(root, vscodeConfig());
+  if (global && client === 'claude') return path.join(root, '.claude.json');
+  if (global && client === 'copilot') return path.join(root, '.copilot/mcp-config.json');
+  if (global && client === 'opencode') root = path.join(root, '.config/opencode');
   if (client === 'codex') return path.join(root, '.codex/config.toml');
   if (client === 'claude' || client === 'copilot') return path.join(root, '.mcp.json');
   const json = path.join(root, 'opencode.json');
@@ -141,7 +154,8 @@ function parseJsonConfig(source: string, strictJson: boolean): JsonObject {
   return value;
 }
 
-function entryPath(client: ComponentClient): string[] {
+function entryPath(client: ComponentClient, vscode = false): string[] {
+  if (vscode) return ['servers', 'contextengine'];
   if (client === 'opencode') return ['mcp', 'contextengine'];
   return ['mcpServers', 'contextengine'];
 }
@@ -166,11 +180,11 @@ function equivalent(client: ComponentClient, value: unknown): boolean {
     : value.command === expected.command && JSON.stringify(value.args) === JSON.stringify(expected.args));
 }
 
-function updateJson(source: string, client: ComponentClient, value: JsonObject | undefined): string {
-  const updated = applyEdits(source, modify(source, entryPath(client), value, {
+function updateJson(source: string, client: ComponentClient, value: JsonObject | undefined, vscode = false): string {
+  const updated = applyEdits(source, modify(source, entryPath(client, vscode), value, {
     formattingOptions: { insertSpaces: true, tabSize: 2, eol: '\n' },
   }));
-  if (client !== 'opencode') JSON.parse(updated);
+  if (client !== 'opencode' && !vscode) JSON.parse(updated);
   return updated;
 }
 
@@ -195,7 +209,7 @@ function sameCodexServer(source: string): boolean {
 function addCodex(source: string, record?: McpRecord): { text: string; owned: boolean } {
   const block = codexBlock(source);
   if (block !== null) {
-    if (block === expectedCodexBlock(legacyMcpPackage) && record?.owned && hash(block) === record.entryHash)
+    if ([legacyMcpPackage, previousMcpPackage].some(pkg => block === expectedCodexBlock(pkg)) && record?.owned && hash(block) === record.entryHash)
       return { text: source.replace(block, expectedCodexBlock()), owned: true };
     if (block !== expectedCodexBlock()) throw new Error('Context Machine MCP config changed; preserve and review it first');
     return { text: source, owned: true };
@@ -215,12 +229,30 @@ function removeCodex(source: string): string {
   return source.slice(0, start).replace(/\n{3,}$/, '\n\n') + source.slice(end).replace(/^\n/, '');
 }
 
-function skillChanges(root: string, client: ComponentClient, sourceRoot: string, state: InstallState, dryRun: boolean): string[] {
+function existingGlobalSkills(root: string, client: ComponentClient, state: InstallState): Set<string> {
+  const base = skillBase(client, true);
+  safePath(root, base);
+  return new Set(skillNames.filter(name => {
+    const relative = `${base}/${name}/SKILL.md`;
+    const directory = path.join(root, base, name);
+    if (fs.lstatSync(directory, { throwIfNoEntry: false })?.isSymbolicLink()) {
+      if (state.skills[client]?.[relative] || !fs.existsSync(path.join(directory, 'SKILL.md')))
+        throw new Error('Unsafe or broken existing skill: ' + name);
+      return true;
+    }
+    return !state.skills[client]?.[relative] && readFile(safePath(root, relative)) !== null;
+  }));
+}
+
+function skillChanges(root: string, client: ComponentClient, sourceRoot: string, state: InstallState, dryRun: boolean, global = false): string[] {
   const desired = collectSkills(sourceRoot);
   const owned = { ...(state.skills[client] ?? {}) };
+  const preserved = global ? existingGlobalSkills(root, client, state) : new Set<string>();
+  if (!dryRun && preserved.size) console.warn('Preserving existing user skills: ' + [...preserved].join(', '));
   const changed: string[] = [];
   for (const [source, content] of desired) {
-    const relative = path.posix.join(skillBase(client), source);
+    if (preserved.has(source.split('/')[0])) continue;
+    const relative = path.posix.join(skillBase(client, global), source);
     const target = safePath(root, relative);
     const existing = readFile(target);
     const currentHash = existing === null ? null : hash(existing);
@@ -252,12 +284,12 @@ export function installAgentComponents(options: ComponentOptions): string[] {
   const state = readState(stateFile);
   const before = JSON.stringify(state);
   const preview = JSON.parse(JSON.stringify(state)) as InstallState;
-  const skills = skillChanges(root, options.client, options.skillsRoot, preview, true);
-  const file = mcpPath(root, options.client);
+  const skills = skillChanges(root, options.client, options.skillsRoot, preview, true, options.global);
+  const file = mcpPath(root, options.client, options.global, options.vscode);
   const relative = path.relative(root, file).split(path.sep).join('/');
   safePath(root, relative);
   const source = readFile(file) ?? (options.client === 'codex' ? '' : '{}\n');
-  const pathKeys = entryPath(options.client);
+  const pathKeys = entryPath(options.client, options.vscode);
   let content = source;
   let owned = state.mcp[relative]?.owned ?? false;
   let fileCreated = state.mcp[relative]?.fileCreated ?? !fs.existsSync(file);
@@ -267,12 +299,12 @@ export function installAgentComponents(options: ComponentOptions): string[] {
     content = result.text;
     owned = state.mcp[relative]?.owned ?? result.owned;
   } else {
-    const config = parseJsonConfig(source, options.client !== 'opencode');
+    const config = parseJsonConfig(source, options.client !== 'opencode' && !options.vscode);
     const record = state.mcp[relative];
     const current = at(config, pathKeys);
     if (current !== undefined && record?.owned && hash(JSON.stringify(current)) === record.entryHash &&
-        JSON.stringify(current) === JSON.stringify(entryFor(options.client, legacyMcpPackage))) {
-      content = updateJson(source, options.client, entryFor(options.client));
+        [legacyMcpPackage, previousMcpPackage].some(pkg => JSON.stringify(current) === JSON.stringify(entryFor(options.client, pkg)))) {
+      content = updateJson(source, options.client, entryFor(options.client), options.vscode);
       owned = true;
     } else if (current !== undefined) {
       if (!equivalent(options.client, current)) throw new Error('A different contextengine MCP server is already configured in ' + relative);
@@ -281,14 +313,14 @@ export function installAgentComponents(options: ComponentOptions): string[] {
       owned = record?.owned ?? false;
     } else {
       if (record?.owned && record.clients.length) throw new Error('Context Machine MCP config was removed; review before reinstalling');
-      content = updateJson(source, options.client, entryFor(options.client));
+      content = updateJson(source, options.client, entryFor(options.client), options.vscode);
       owned = true;
     }
   }
   if (content !== source) {
     if (!options.dryRun) writeFile(file, content);
   }
-  if (!options.dryRun) skillChanges(root, options.client, options.skillsRoot, state, false);
+  if (!options.dryRun) skillChanges(root, options.client, options.skillsRoot, state, false, options.global);
   const record = state.mcp[relative] ?? { clients: [], owned, entryHash: '', contentHash: '', fileCreated };
   record.clients = [...new Set([...record.clients, options.client])];
   record.owned ||= owned;
@@ -336,11 +368,12 @@ export function uninstallAgentComponents(options: ComponentOptions): string[] {
           }
         } else {
           const client = options.client;
-          const config = parseJsonConfig(source, relative === '.mcp.json');
-          const current = at(config, entryPath(client));
+          const config = parseJsonConfig(source, relative === '.mcp.json' || relative === '.claude.json' || relative === '.copilot/mcp-config.json');
+          const vscode = relative === vscodeConfig();
+          const current = at(config, entryPath(client, vscode));
           if (current !== undefined && hash(JSON.stringify(current)) === record.entryHash) {
             changed.push(relative);
-            const next = updateJson(source, client, undefined);
+            const next = updateJson(source, client, undefined, vscode);
             if (!options.dryRun) {
               if (record.fileCreated && hash(source) === record.contentHash) fs.unlinkSync(file);
               else writeFile(file, next);
@@ -367,16 +400,18 @@ export function doctorAgentComponents(options: ComponentOptions): { ok: boolean;
   const root = fs.realpathSync(options.cwd);
   const issues: string[] = [];
   try {
+    const preserved = options.global ? existingGlobalSkills(root, options.client, readState(componentStatePath(root))) : new Set<string>();
     for (const [source, content] of collectSkills(options.skillsRoot)) {
-      const relative = path.posix.join(skillBase(options.client), source);
+      if (preserved.has(source.split('/')[0])) continue;
+      const relative = path.posix.join(skillBase(options.client, options.global), source);
       if (readFile(safePath(root, relative)) !== content) issues.push('Missing or changed: ' + relative);
     }
-    const file = mcpPath(root, options.client);
+    const file = mcpPath(root, options.client, options.global, options.vscode);
     const source = readFile(file);
     if (source === null) issues.push('Missing MCP configuration: ' + path.relative(root, file));
     else if (options.client === 'codex') {
       if (codexBlock(source) !== expectedCodexBlock() && !sameCodexServer(source)) issues.push('Missing or changed Codex MCP server');
-    } else if (!equivalent(options.client, at(parseJsonConfig(source, options.client !== 'opencode'), entryPath(options.client)))) {
+    } else if (!equivalent(options.client, at(parseJsonConfig(source, options.client !== 'opencode' && !options.vscode), entryPath(options.client, options.vscode)))) {
       issues.push('Missing or changed ContextEngine MCP server');
     }
     return { ok: issues.length === 0, issues };
