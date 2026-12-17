@@ -5,12 +5,23 @@ import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, test } from 'vitest';
 
-test('native hooks resume, launch once with permission, and queue path-only updates', async () => {
+test('root hooks commit before return, independently of helper delivery', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'context-memory-opencode-plugin-'));
   try {
     const cli = path.join(root, 'cli.cjs');
     const log = path.join(root, 'calls');
-    fs.writeFileSync(cli, `const fs = require('node:fs'); let input = ''; process.stdin.on('data', x => input += x); process.stdin.on('end', () => { if (!input) { console.log('[]'); return; } fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(JSON.parse(input)) + '\\n'); if (process.argv.at(-1) === 'UserPromptSubmit') console.log(JSON.stringify({hookSpecificOutput:{additionalContext:'stored brief'}})); });`);
+    fs.writeFileSync(cli, `
+      const fs = require('node:fs');
+      let input = '';
+      process.stdin.on('data', chunk => input += chunk);
+      process.stdin.on('end', () => {
+        if (!input) { console.log('[]'); return; }
+        const payload = JSON.parse(input);
+        fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(payload) + '\\n');
+        if (payload.tool_use_id === 'slow') { setInterval(() => {}, 10000); return; }
+        if (process.argv.at(-1) === 'PostToolUse') console.log(JSON.stringify({recorded:true,id:'task_1',revision:2}));
+        if (process.argv.at(-1) === 'UserPromptSubmit') console.log(JSON.stringify({hookSpecificOutput:{additionalContext:'stored brief'}}));
+      });`);
     const redactor = 'export const redactText = text => text;';
     fs.writeFileSync(path.join(root, 'redact.js'), redactor);
     const redactorSha256 = createHash('sha256').update(redactor).digest('hex');
@@ -30,7 +41,10 @@ test('native hooks resume, launch once with permission, and queue path-only upda
       location: { directory: root },
       session: {
         hook: async (name: string, fn: (event: any) => any) => { hooks[name] = fn; },
-        get: async ({ sessionID }: any) => ({ id: sessionID, parentID: sessionID === 'child' ? 'ses_123' : undefined }),
+        get: async ({ sessionID }: any) => {
+          if (sessionID === 'slow-lookup') await new Promise<void>(() => {});
+          return { id: sessionID, parentID: sessionID === 'child' ? 'ses_123' : undefined };
+        },
         interrupt: async (input: any) => { calls.push(['interrupt', input]); },
         create: async (input: any) => { calls.push(['create', input]); return { id: 'ses_child_' + ++childCount }; },
         prompt: async (input: any) => {
@@ -60,7 +74,7 @@ test('native hooks resume, launch once with permission, and queue path-only upda
     await hooks['execute.after']({ status: 'error', tool: 'write', input: { path: 'bad' }, sessionID: 'ses_123' });
     await hooks['execute.after']({ status: 'completed', tool: 'patch', sessionID: 'ses_123',
       input: { patchText: '*** Begin Patch\n*** Update File: src/a.ts\n*** Add File: src/b.ts\n+secret content\n*** Update File: C:/Users/name/private.ts\n*** End Patch' } });
-    for (const command of ['npm test\necho done', 'pnpm test\recho done', 'yarn test\r\n']) {
+    for (const command of ['npm test\necho done', 'pnpm test\recho done', 'yarn test\r\n', 'npm test --prefix /another/project', 'npm test --help']) {
       await hooks['execute.after']({ status: 'completed', tool: 'shell', sessionID: 'ses_123', input: { command }, result: { output: { exitCode: 0 } } });
     }
     await hooks['execute.after']({ status: 'completed', tool: 'shell', sessionID: 'ses_123', input: { command: 'node --test\t/outside/private.ts .env.local' }, result: { output: { exitCode: 7 } } });
@@ -100,14 +114,37 @@ test('native hooks resume, launch once with permission, and queue path-only upda
     await hooks.context({ sessionID: 'denied', agent: 'build', system: [], messages: [{ role: 'user', content: 'New task' }] });
     await waitFor(() => calls.some(x => x[0] === 'permission' && x[1].sessionID === 'denied'));
     expect(calls.filter(x => x[0] === 'create')).toHaveLength(2);
+    const deniedWrite = { id: 'call-write', sessionID: 'denied', status: 'completed', tool: 'write', input: { path: 'src/denied.ts' }, result: { metadata: { original: true } } };
+    await hooks['execute.after'](deniedWrite);
+    expect(fs.readFileSync(log, 'utf8')).toContain('src/denied.ts');
+    expect(JSON.parse(fs.readFileSync(log, 'utf8').trim().split('\n').at(-1)!)).toMatchObject({ tool_use_id: 'call-write' });
+    expect(deniedWrite.result.metadata).toEqual({ original: true, contextMachineMemory: { id: 'task_1', revision: 2 } });
+    const fallback = { sessionID: 'denied', agent: 'build', system: [], messages: [{ role: 'user', content: 'New task: PRIVATE-GOAL' }] };
+    await hooks.context(fallback);
+    await hooks.context(fallback);
+    const resets = fs.readFileSync(log, 'utf8').trim().split('\n').map(s => JSON.parse(s)).filter(call => call.session_id === 'denied' && call.prompt === 'New task');
+    expect(resets).toHaveLength(2);
+    expect(resets[0].event_id).not.toBe(resets[1].event_id);
+    expect(fs.readFileSync(log, 'utf8')).not.toContain('PRIVATE-GOAL');
     holdNext = true;
     await hooks.prompt({ sessionID: 'ses_123', prompt: { text: 'New task: third' } });
     await hooks.context({ sessionID: 'ses_123', agent: 'build', system: [], messages: [{ role: 'user', content: 'New task: third' }] });
     await waitFor(() => !!release);
+    const whilePending = { ...deniedWrite, id: 'call-edit', sessionID: 'ses_123', tool: 'edit', result: { metadata: {} } };
+    await hooks['execute.after'](whilePending);
+    expect(whilePending.result.metadata).toHaveProperty('contextMachineMemory');
+    const slow = { ...whilePending, id: 'slow', result: { metadata: {} } };
+    await hooks['execute.after'](slow);
+    expect(slow.result.metadata).toEqual({});
+    const childWrite = { ...whilePending, sessionID: 'child', input: { path: 'src/child.ts' }, result: { metadata: {} } };
+    await hooks['execute.after'](childWrite);
+    expect(childWrite.result.metadata).toEqual({});
+    await hooks['execute.after']({ ...childWrite, sessionID: 'slow-lookup' });
+    expect(fs.readFileSync(log, 'utf8')).not.toContain('src/child.ts');
     await hooks.prompt({ sessionID: 'ses_123', prompt: { text: 'New task: fourth' } });
     await hooks.context({ sessionID: 'ses_123', agent: 'build', system: [], messages: [{ role: 'user', content: 'New task: fourth' }] });
     await waitFor(() => calls.some(x => x[0] === 'interrupt' && x[1].sessionID === 'ses_child_3'));
     release?.();
     await waitFor(() => calls.filter(x => x[0] === 'interrupt' && x[1].sessionID === 'ses_child_3').length === 2);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
+}, 12000);

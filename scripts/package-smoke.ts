@@ -127,16 +127,16 @@ async function smokePackedCli(cwd: string, tmpDir: string) {
   const emitTools = async (safePath: string) => execFileAsync(process.execPath, [
     '--input-type=module', '-e', `
     const { default: plugin } = await import(${JSON.stringify(pathToFileURL(plugin).href)});
+    const assert = (await import('node:assert/strict')).default;
     const hooks = {};
     const hook = async (name, handler) => { hooks[name] = handler; };
     await plugin.setup({
       location: { directory: process.cwd() },
-      session: { hook, get: async () => ({}), create: async () => ({ id: 'helper' }), prompt: async () => {} },
+      session: { hook, get: async ({ sessionID }) => ({ id: sessionID, parentID: sessionID === 'child' ? 'package-smoke' : undefined }), create: async () => ({ id: 'helper' }), prompt: async () => {} },
       permission: { assert: async () => {} },
       tool: { hook },
     });
-    await hooks.context({ sessionID: 'package-smoke', system: [] });
-    await hooks['execute.after']({
+    const patch = { id: 'patch-1', result: {},
       sessionID: 'package-smoke', status: 'completed', tool: 'patch',
       input: { patchText: [
         '*** Begin Patch', '*** Update File: ' + process.argv[1], '*** Update File: .env.local',
@@ -145,30 +145,48 @@ async function smokePackedCli(cwd: string, tmpDir: string) {
         '*** Update File: src/sk-contextmachinesmokecanary.ts', '+sk-contextmachinesmokecanary',
         '*** End Patch',
       ].join('\\n') },
-    });
-    await hooks['execute.after']({
-      sessionID: 'package-smoke', status: 'completed', tool: 'shell',
+    };
+    await hooks['execute.after'](patch);
+    const capture = process.argv[1] === 'src/safe.ts';
+    const receipt = { id: process.argv[2], revision: 1 };
+    assert.deepEqual(patch.result.metadata?.contextMachineMemory, capture ? receipt : undefined);
+    const replay = { ...patch, result: {} };
+    await hooks['execute.after'](replay);
+    assert.equal(replay.result.metadata, undefined);
+    const child = { ...patch, id: 'child-write', sessionID: 'child', result: {}, tool: 'write', input: { path: 'child.ts' } };
+    await hooks['execute.after'](child);
+    assert.equal(child.result.metadata, undefined);
+    const check = {
+      id: 'check-1', sessionID: 'package-smoke', status: 'completed', tool: 'shell',
       input: { command: 'npm run test /outside/private.ts keys/app.key .env.local' },
       result: { output: { exitCode: 0 } },
-    });
+    };
+    await hooks['execute.after'](check);
+    assert.deepEqual(check.result.metadata?.contextMachineMemory, capture ? receipt : undefined);
+    const duplicate = { ...check, result: { output: { exitCode: 0 } } };
+    await hooks['execute.after'](duplicate);
+    assert.equal(duplicate.result.metadata, undefined);
+    const failed = { ...check, id: 'check-2', result: { output: { exitCode: 7 } } };
+    await hooks['execute.after'](failed);
+    assert.deepEqual(failed.result.metadata?.contextMachineMemory, capture ? receipt : undefined);
     await hooks['execute.after']({
       sessionID: 'package-smoke', status: 'completed', tool: 'shell',
       input: { command: 'npm test\\necho done' },
       result: { output: { exitCode: 0 } },
     });
-    `, safePath,
+    `, safePath, id,
   ], { cwd: repo, env });
   await emitTools('src/safe.ts');
   const assertObservations = () => {
     const output = run(cli, ['observations', id]);
     assert.doesNotMatch(output, /\/outside\/private\.ts|C:\/Users\/name\/private\.ts|keys\/app\.key|\.env\.local/);
     const records = JSON.parse(output) as { kind: string; payload: Record<string, string> }[];
-    assert.equal(records.length, 2);
+    assert.equal(records.length, 3);
     const file = records.find(record => record.kind === 'file_changed');
-    assert.deepEqual(file?.payload, { path: 'src/safe.ts' });
-    const check = records.find(record => record.kind === 'check_result');
-    assert.equal(check?.payload.name, 'npm run test');
-    assert.equal(check?.payload.result, 'passed');
+    assert.equal(file?.payload.path, 'src/safe.ts');
+    const checks = records.filter(record => record.kind === 'check_result');
+    assert.ok(checks.every(check => check.payload.name === 'npm run test'));
+    assert.deepEqual(checks.map(check => check.payload.result).sort(), ['failed', 'passed']);
   };
   assertObservations();
 

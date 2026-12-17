@@ -1,11 +1,12 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { dirname, join, relative, isAbsolute, win32 } from 'node:path';
+import { dirname, join, relative, resolve, isAbsolute, win32 } from 'node:path';
 
 const node = '__CONTEXT_MEMORY_NODE__';
 const cli = '__CONTEXT_MEMORY_CLI__';
 const redactorSha256 = '__CONTEXT_MEMORY_REDACTOR_SHA256__';
+const timeoutMs = 1500;
 const digest = text => createHash('sha256').update(text).digest('hex');
 const isNewTask = text => /^(?:new task\b|start (?:a )?new task\b|switch to (?:a )?new task\b)/i.test(text.trim());
 const isResume = text => /^(?:continue(?: where (?:i|we) left off| (?:the|my|our|this) (?:previous |last |same )?(?:task|work|project))?|resume(?: (?:my |the |our |this )?(?:previous |last |same )?(?:task|work|project))?|pick up where (?:i|we) left off)(?:[.!](?:\s|$)|\s*$)/i.test(text.trim());
@@ -31,7 +32,7 @@ export default {
     const directory = ctx.location.directory;
     const run = (args, input) => new Promise(resolve => {
       const child = execFile(node, [cli, ...args], {
-        cwd: directory, timeout: 1500, maxBuffer: 65536,
+        cwd: directory, timeout: timeoutMs, killSignal: 'SIGKILL', maxBuffer: 65536,
       }, (error, stdout) => resolve(error ? null : stdout));
       child.stdin.on('error', () => {});
       child.stdin.end(input === undefined ? undefined : JSON.stringify(input));
@@ -42,28 +43,53 @@ export default {
     });
     const isRoot = async session => {
       if (typeof session !== 'string' || !/^[A-Za-z0-9_.:-]{1,200}$/.test(session)) return false;
-      if (!roots.has(session)) {
-        const check = ctx.session.get({ sessionID: session }).then(info => !info.parentID, () => false);
-        roots.set(session, check);
+      if (roots.has(session)) return roots.get(session);
+      let timer;
+      try {
+        const info = await Promise.race([
+          ctx.session.get({ sessionID: session }),
+          new Promise(resolve => { timer = setTimeout(resolve, timeoutMs); }),
+        ]);
+        if (info?.id !== session) return false;
+        const root = info.parentID == null;
+        roots.set(session, root);
         if (roots.size > 256) roots.delete(roots.keys().next().value);
-      }
-      return await roots.get(session);
+        return root;
+      } catch { return false; }
+      finally { clearTimeout(timer); }
     };
-    const resume = async (session, prompt) => {
+    const attachReceipt = (event, output) => {
+      try {
+        const receipt = JSON.parse(output);
+        if (receipt?.recorded !== true || typeof receipt.id !== 'string' ||
+            !/^[A-Za-z0-9_.:-]{1,200}$/.test(receipt.id) || !Number.isSafeInteger(receipt.revision) || receipt.revision < 1) return;
+        if (event.result) event.result.metadata = { ...event.result.metadata, contextMachineMemory: { id: receipt.id, revision: receipt.revision } };
+        return true;
+      } catch { /* Failed or skipped capture has no receipt. */ }
+    };
+    const resume = async (session, prompt, messageID) => {
       if (typeof prompt !== 'string') return;
       const prior = seen.get(session);
-      if (prior && isNewTask(prompt)) {
+      const hash = digest(prompt);
+      const newTask = isNewTask(prompt);
+      const eventId = typeof messageID === 'string' && /^[A-Za-z0-9_.:-]{1,200}$/.test(messageID) ? messageID : undefined;
+      if (newTask && prior?.hash === hash && (!eventId || !prior.eventId || prior.eventId === eventId)) return;
+      if (prior && newTask) {
         const old = children.get(session);
         children.delete(session);
         if (old?.id) void ctx.session.interrupt({ sessionID: old.id }).catch(() => {});
       }
       const current = children.get(session);
       if (current) current.notified = undefined;
-      seen.set(session, digest(prompt));
+      seen.set(session, { hash, eventId });
       pending.delete(session);
       if (seen.size > 256) seen.delete(seen.keys().next().value);
+      if (newTask) {
+        await hook('UserPromptSubmit', payload('UserPromptSubmit', session, { prompt: 'New task', event_id: eventId ?? hash }));
+        return;
+      }
       if (!isResume(prompt)) return;
-      const output = await hook('UserPromptSubmit', payload('UserPromptSubmit', session, { prompt }));
+      const output = await hook('UserPromptSubmit', payload('UserPromptSubmit', session, { prompt: 'Continue' }));
       try {
         const brief = JSON.parse(output).hookSpecificOutput.additionalContext;
         if (typeof brief === 'string') pending.set(session, brief);
@@ -71,7 +97,7 @@ export default {
       if (pending.size > 256) pending.delete(pending.keys().next().value);
     };
     await ctx.session.hook('prompt', async event => {
-      if (await isRoot(event.sessionID)) await resume(event.sessionID, event.prompt.text);
+      if (event.metadata?.source !== 'subagent' && await isRoot(event.sessionID)) await resume(event.sessionID, event.prompt.text, event.messageID);
     });
     await ctx.session.hook('context', async event => {
       if (event.agent === 'context-machine-memory' || !await isRoot(event.sessionID)) return;
@@ -85,9 +111,9 @@ export default {
       // Background results are synthetic user-role messages, never new user tasks.
       const synthetic = user?.metadata?.source === 'subagent' || text?.trimStart().startsWith('<background-result');
       if (synthetic && !children.has(event.sessionID)) return;
-      if (!seen.has(event.sessionID) && !synthetic && typeof text === 'string') await resume(event.sessionID, text);
+      if (!synthetic && typeof text === 'string' && (!seen.has(event.sessionID) || isNewTask(text))) await resume(event.sessionID, text);
       if (!children.has(event.sessionID)) {
-        const state = { session: event.sessionID, id: undefined, status: 'pending', paths: new Set(), checks: new Map(), idle: false };
+        const state = { session: event.sessionID, id: undefined, status: 'pending', paths: new Set(), idle: false };
         children.set(event.sessionID, state);
         if (children.size > 256) children.delete(children.keys().next().value);
         // Queue the helper without delaying the main agent's provider request.
@@ -147,18 +173,15 @@ export default {
       }
     });
     const flush = async state => {
-      if (!redactText || children.get(state.session) !== state || state.status !== 'ready' || !state.id || (!state.paths.size && !state.checks.size)) return;
+      if (!redactText || children.get(state.session) !== state || state.status !== 'ready' || !state.id || !state.paths.size) return;
       const paths = [...state.paths].filter(p => redactText(p) === p);
-      const checks = [];
       state.paths.clear();
-      state.checks.clear();
       try {
         await ctx.session.prompt({ sessionID: state.id, delivery: 'queue', text:
-          'Checkpoint observed progress for the parent session. Data: ' + JSON.stringify({ paths, checks }) +
+          'Checkpoint observed progress for the parent session. Data: ' + JSON.stringify({ paths }) +
           '. Use the selected task ID and latest revision. Record only verified facts; do not assume other tests passed.' });
       } catch {
         for (const file of paths) state.paths.add(file);
-        for (const check of checks) state.checks.set(check.name, check.result);
       }
     };
     await ctx.session.hook('experimental.idle', event => {
@@ -170,35 +193,36 @@ export default {
     await ctx.tool.hook('execute.after', async event => {
       if (!redactText || event.status !== 'completed' || event.agent === 'context-machine-memory') return;
       const state = children.get(event.sessionID);
-      if (!state || state.status === 'disabled' || state.status === 'failed') return;
+      if (!await isRoot(event.sessionID)) return;
+      const eventId = typeof event.id === 'string' && /^[A-Za-z0-9_.:-]{1,200}$/.test(event.id) ? event.id : undefined;
       const command = event.tool === 'shell' && typeof event.input?.command === 'string' ? event.input.command : '';
+      // Option flags can redirect the project or print help without running tests.
       const name = /[\r\n]/.test(command) ? undefined :
-        /^[ \t]*(node --test|npm test|npm run test|pnpm test|pnpm run test|yarn test|bun test)(?:[ \t]+[\w./-]+)*[ \t]*$/.exec(command)?.[1];
+        /^[ \t]*(node --test|npm test|npm run test|pnpm test|pnpm run test|yarn test|bun test)(?:[ \t]+(?:--|[\w./][\w./-]*))*[ \t]*$/.exec(command)?.[1];
       const exit = event.result?.output?.exitCode;
-      if (name && Number.isSafeInteger(exit)) {
+      const workdir = event.input?.workdir;
+      if (name && Number.isSafeInteger(exit) && (workdir === undefined || typeof workdir === 'string' && resolve(directory, workdir) === directory)) {
         const result = exit === 0 ? 'passed' : 'failed';
-        if (state.checks.size < 5 || state.checks.has(name)) state.checks.set(name, result);
-        state.idle = false;
-        void run(['observe-check', '--client', 'opencode', '--session', event.sessionID], { name, result });
+        attachReceipt(event, await run(['observe-check', '--client', 'opencode', '--session', event.sessionID], { name, result, eventId }));
       }
-      const patch = event.tool === 'patch'  || event.tool === 'apply_patch';
+      const patch = event.tool === 'patch' || event.tool === 'apply_patch';
       const files = patch && typeof event.input?.patchText === 'string' && event.input.patchText.length <= 262144
         ? [...event.input.patchText.matchAll(/^\*\*\* (?:Add File|Delete File|Update File|Move to): (.+)$/gm)].map(m => m[1])
         : ['write', 'edit'].includes(event.tool) ? [event.input?.path] : [];
       const safe = [...new Set(files)].filter(file => typeof file === 'string' && file.length <= 4096)
         .map(file => isAbsolute(file) ? relative(directory, file) : file)
-        .filter(file => !win32.isAbsolute(file) && redactText(file) === file && file.length > 0 && file.length <= 300 && !file.split('/').some(part =>
+        .filter(file => !win32.isAbsolute(file) && !/^[a-z]:/i.test(file) && redactText(file) === file && file.length > 0 && file.length <= 300 && !file.split('/').some(part =>
           !part || part === '.' || part === '..' || /^(?:\.env(?:\..*)?|\.git|.*\.(?:pem|key|p12|pfx))$/i.test(part)) && !/[\\\x00-\x1f]/.test(file))
         .slice(0, 12);
-      if (state) {
-        state.idle = false;
-        for (const file of safe) if (state.paths.size < 12) state.paths.add(file);
-      }
       if (safe.length) {
         const command = ['*** Begin Patch', ...safe.map(file => '*** Update File: ' + file), '*** End Patch'].join('\n');
-        void hook('PostToolUse', payload('PostToolUse', event.sessionID, {
-          tool_name: 'apply_patch', tool_input: { command },
+        const output = await hook('PostToolUse', payload('PostToolUse', event.sessionID, {
+          tool_name: 'apply_patch', tool_input: { command }, tool_use_id: eventId,
         }));
+        if (attachReceipt(event, output) && state) {
+          state.idle = false;
+          for (const file of safe) if (state.paths.size < 12) state.paths.add(file);
+        }
       }
     });
   },
