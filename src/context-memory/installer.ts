@@ -65,7 +65,7 @@ export function installRuntime(cli: string, create = true): string {
   if (isInstalled && path.basename(installedRoot) !== address)
     throw new RuntimeIntegrityError('Runtime content does not match its installation directory');
   if (!create && !fs.existsSync(base)) return cli;
-  fs.mkdirSync(base, { recursive: true, mode: 0o700 });
+  if (create) fs.mkdirSync(base, { recursive: true, mode: 0o700 });
   const stat = fs.lstatSync(base);
   if (!stat.isDirectory() || stat.isSymbolicLink() || (stat.mode & 0o077) !== 0 ||
       (process.getuid && stat.uid !== process.getuid())) throw new Error('CLI directory must be private and owned by you');

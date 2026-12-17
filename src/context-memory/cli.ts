@@ -54,7 +54,7 @@ async function main() {
       'Agent names: codex, claude, opencode, copilot');
     return;
   }
-  if (((!command && (process.stdin.isTTY || values.yes)) || command === 'setup' || command === 'doctor') && !values['dry-run']) {
+  if (command === 'doctor' || (!values['dry-run'] && ((!command && (process.stdin.isTTY || values.yes)) || command === 'setup'))) {
     const cli = fileURLToPath(import.meta.url);
     let installed: string;
     try { installed = installRuntime(cli, command !== 'doctor'); }

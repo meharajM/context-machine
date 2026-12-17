@@ -82,14 +82,17 @@ async function smokePackedCli(cwd: string, tmpDir: string) {
   const launcher = path.join(pkg, 'dist/build/context-memory/cli.js');
   const setup = ['setup', '--client', 'opencode'];
   const doctor = ['doctor', '--client', 'opencode'];
+  const dryDoctor = [...doctor, '--dry-run'];
   const run = (cli: string, args: string[], input?: object) =>
     execFileSync(process.execPath, [cli, ...args], { cwd: repo, env, encoding: 'utf8',
       input: input && JSON.stringify(input), stdio: ['pipe', 'pipe', 'pipe'] });
+  const runtimeBase = path.join(home, '.context-machine-cli');
+  run(launcher, dryDoctor);
+  await assert.rejects(fs.access(runtimeBase), { code: 'ENOENT' });
   run(launcher, ['enroll']);
   run(launcher, setup);
   assert.deepEqual(JSON.parse(run(launcher, setup)), { memory: [], bundled: [] });
 
-  const runtimeBase = path.join(home, '.context-machine-cli');
   const runtimes = await fs.readdir(runtimeBase);
   assert.equal(runtimes.length, 1);
   const cli = path.join(runtimeBase, runtimes[0], 'build/context-memory/cli.js');
@@ -97,6 +100,7 @@ async function smokePackedCli(cwd: string, tmpDir: string) {
   const plugin = path.join(repo, '.opencode/plugins/context-machine-memory.js');
   const original = await fs.readFile(plugin, 'utf8');
   assert.equal(JSON.parse(run(launcher, doctor)).memory.ok, true);
+  assert.equal(JSON.parse(run(launcher, dryDoctor)).memory.ok, true);
 
   const companion = await fs.readFile(redactor);
   const runtimeManifest = path.resolve(path.dirname(cli), '../../package.json');
@@ -104,9 +108,12 @@ async function smokePackedCli(cwd: string, tmpDir: string) {
   await fs.writeFile(redactor, 'export const redactText = text => text;');
   assert.throws(() => run(launcher, doctor), /Invalid runtime redactor/);
   assert.throws(() => run(cli, doctor), /Invalid runtime redactor/);
+  assert.throws(() => run(cli, dryDoctor), /Invalid runtime redactor/);
   await fs.writeFile(redactor, companion);
   await fs.unlink(redactor);
   assert.throws(() => run(launcher, doctor), /Missing runtime redactor/);
+  assert.throws(() => run(launcher, dryDoctor), /Missing runtime redactor/);
+  assert.throws(() => run(cli, dryDoctor), /Missing runtime redactor/);
   await fs.writeFile(redactor, companion);
 
   await fs.writeFile(plugin, original + '// User edit\n');
