@@ -154,9 +154,14 @@ function parseJsonConfig(source: string, strictJson: boolean): JsonObject {
   return value;
 }
 
-function entryPath(client: ComponentClient, vscode = false): string[] {
+function entryPath(client: ComponentClient, vscode = false, config: JsonObject = {}): string[] {
   if (vscode) return ['servers', 'contextengine'];
-  if (client === 'opencode') return ['mcp', 'contextengine'];
+  if (client === 'opencode') {
+    const mcp = object(config.mcp) ? config.mcp : {};
+    // OpenCode's current format nests servers; preserve existing legacy configurations.
+    const legacy = !('servers' in mcp) && Object.keys(mcp).some(key => key !== 'contextengine');
+    return legacy ? ['mcp', 'contextengine'] : ['mcp', 'servers', 'contextengine'];
+  }
   return ['mcpServers', 'contextengine'];
 }
 
@@ -181,7 +186,7 @@ function equivalent(client: ComponentClient, value: unknown): boolean {
 }
 
 function updateJson(source: string, client: ComponentClient, value: JsonObject | undefined, vscode = false): string {
-  const updated = applyEdits(source, modify(source, entryPath(client, vscode), value, {
+  const updated = applyEdits(source, modify(source, entryPath(client, vscode, parseJsonConfig(source, false)), value, {
     formattingOptions: { insertSpaces: true, tabSize: 2, eol: '\n' },
   }));
   if (client !== 'opencode' && !vscode) JSON.parse(updated);
@@ -289,7 +294,10 @@ export function installAgentComponents(options: ComponentOptions): string[] {
   const relative = path.relative(root, file).split(path.sep).join('/');
   safePath(root, relative);
   const source = readFile(file) ?? (options.client === 'codex' ? '' : '{}\n');
-  const pathKeys = entryPath(options.client, options.vscode);
+  const config = options.client === 'codex' ? {} : parseJsonConfig(source, options.client !== 'opencode' && !options.vscode);
+  const pathKeys = entryPath(options.client, options.vscode, config);
+  const desiredEntry = options.client === 'opencode' && pathKeys.length === 3
+    ? { ...entryFor(options.client), protocol: 'legacy', codemode: false } : entryFor(options.client);
   let content = source;
   let owned = state.mcp[relative]?.owned ?? false;
   let fileCreated = state.mcp[relative]?.fileCreated ?? !fs.existsSync(file);
@@ -299,22 +307,32 @@ export function installAgentComponents(options: ComponentOptions): string[] {
     content = result.text;
     owned = state.mcp[relative]?.owned ?? result.owned;
   } else {
-    const config = parseJsonConfig(source, options.client !== 'opencode' && !options.vscode);
     const record = state.mcp[relative];
-    const current = at(config, pathKeys);
-    if (current !== undefined && record?.owned && hash(JSON.stringify(current)) === record.entryHash &&
-        [legacyMcpPackage, previousMcpPackage].some(pkg => JSON.stringify(current) === JSON.stringify(entryFor(options.client, pkg)))) {
-      content = updateJson(source, options.client, entryFor(options.client), options.vscode);
+    if (options.client === 'opencode' && pathKeys.length === 3 && at(config, ['mcp', 'contextengine']) !== undefined) {
+      const old = at(config, ['mcp', 'contextengine']);
+      if (at(config, pathKeys) !== undefined || !record?.owned || hash(JSON.stringify(old)) !== record.entryHash || !equivalent('opencode', old))
+        throw new Error('Conflicting OpenCode MCP configuration; preserve and review it first');
+      content = applyEdits(source, modify(source, ['mcp', 'contextengine'], undefined, {}));
+      content = updateJson(content, options.client, desiredEntry);
       owned = true;
-    } else if (current !== undefined) {
-      if (!equivalent(options.client, current)) throw new Error('A different contextengine MCP server is already configured in ' + relative);
-      if (record?.owned && hash(JSON.stringify(current)) !== record.entryHash)
-        throw new Error('Context Machine MCP config changed; preserve and review it first');
-      owned = record?.owned ?? false;
     } else {
-      if (record?.owned && record.clients.length) throw new Error('Context Machine MCP config was removed; review before reinstalling');
-      content = updateJson(source, options.client, entryFor(options.client), options.vscode);
-      owned = true;
+      const current = at(config, pathKeys);
+      const unchangedOwned = current !== undefined && record?.owned && hash(JSON.stringify(current)) === record.entryHash;
+      const oldPackage = [legacyMcpPackage, previousMcpPackage].some(pkg => options.client === 'opencode' && object(current)
+        ? current.type === 'local' && JSON.stringify(current.command) === JSON.stringify(entryFor(options.client, pkg).command)
+        : JSON.stringify(current) === JSON.stringify(entryFor(options.client, pkg)));
+      if (unchangedOwned && (oldPackage || (options.client === 'opencode' && pathKeys.length === 3 && equivalent('opencode', current) && JSON.stringify(current) !== JSON.stringify(desiredEntry)))) {
+        content = updateJson(source, options.client, desiredEntry, options.vscode);
+        owned = true;
+      } else if (current !== undefined) {
+        if (!equivalent(options.client, current)) throw new Error('A different contextengine MCP server is already configured in ' + relative);
+        if (record?.owned && !unchangedOwned) throw new Error('Context Machine MCP config changed; preserve and review it first');
+        owned = record?.owned ?? false;
+      } else {
+        if (record?.owned && record.clients.length) throw new Error('Context Machine MCP config was removed; review before reinstalling');
+        content = updateJson(source, options.client, desiredEntry, options.vscode);
+        owned = true;
+      }
     }
   }
   if (content !== source) {
@@ -326,7 +344,7 @@ export function installAgentComponents(options: ComponentOptions): string[] {
   record.owned ||= owned;
   record.fileCreated = fileCreated;
   if (record.owned) record.entryHash = hash(options.client === 'codex'
-    ? expectedCodexBlock() : JSON.stringify(entryFor(options.client)));
+    ? expectedCodexBlock() : JSON.stringify(at(parseJsonConfig(content, false), pathKeys)));
   record.contentHash = hash(content);
   state.mcp[relative] = record;
   state.clients = [...new Set([...state.clients, options.client])];
@@ -370,7 +388,7 @@ export function uninstallAgentComponents(options: ComponentOptions): string[] {
           const client = options.client;
           const config = parseJsonConfig(source, relative === '.mcp.json' || relative === '.claude.json' || relative === '.copilot/mcp-config.json');
           const vscode = relative === vscodeConfig();
-          const current = at(config, entryPath(client, vscode));
+          const current = at(config, entryPath(client, vscode, config));
           if (current !== undefined && hash(JSON.stringify(current)) === record.entryHash) {
             changed.push(relative);
             const next = updateJson(source, client, undefined, vscode);
@@ -411,7 +429,7 @@ export function doctorAgentComponents(options: ComponentOptions): { ok: boolean;
     if (source === null) issues.push('Missing MCP configuration: ' + path.relative(root, file));
     else if (options.client === 'codex') {
       if (codexBlock(source) !== expectedCodexBlock() && !sameCodexServer(source)) issues.push('Missing or changed Codex MCP server');
-    } else if (!equivalent(options.client, at(parseJsonConfig(source, options.client !== 'opencode' && !options.vscode), entryPath(options.client, options.vscode)))) {
+    } else if (!equivalent(options.client, at(parseJsonConfig(source, options.client !== 'opencode' && !options.vscode), entryPath(options.client, options.vscode, parseJsonConfig(source, false))))) {
       issues.push('Missing or changed ContextEngine MCP server');
     }
     return { ok: issues.length === 0, issues };

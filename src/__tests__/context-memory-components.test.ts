@@ -20,7 +20,7 @@ it('upgrades only unchanged owned legacy MCP entries', () => {
       const current = fs.readFileSync(file, 'utf8');
       const legacy = current.replace('@mhrj/contextengine-mcp@0.1.5', '@mhrj/contextengine-mcp');
       const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-      const entry = client === 'codex' ? legacy.trim() : JSON.stringify(parse(legacy)[client === 'opencode' ? 'mcp' : 'mcpServers'].contextengine);
+      const entry = client === 'codex' ? legacy.trim() : JSON.stringify(client === 'opencode' ? parse(legacy).mcp.servers.contextengine : parse(legacy).mcpServers.contextengine);
       state.mcp[relative].entryHash = digest(entry);
       state.mcp[relative].contentHash = digest(legacy);
       fs.writeFileSync(file, legacy);
@@ -33,6 +33,30 @@ it('upgrades only unchanged owned legacy MCP entries', () => {
       expect(fs.readFileSync(file, 'utf8')).toBe(legacy.replace('"-y"', '"--yes"'));
     } finally { fs.rmSync(f.root, { recursive: true, force: true }); }
   }
+});
+
+it('moves only the owned OpenCode entry into the current server configuration', () => {
+  const f = fixture();
+  try {
+    const file = path.join(f.root, 'opencode.jsonc');
+    const stateFile = path.join(f.root, '.context-machine-components-install.json');
+    installAgentComponents(f.options('opencode'));
+    const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    const config = parse(fs.readFileSync(file, 'utf8'));
+    const old = { type: 'local', command: ['npx', '-y', '@mhrj/contextengine-mcp@0.1.5'] };
+    config.mcp = { servers: { other: { type: 'local', command: ['other'] } }, contextengine: old };
+    state.mcp['opencode.jsonc'].entryHash = createHash('sha256').update(JSON.stringify(old)).digest('hex');
+    fs.writeFileSync(file, JSON.stringify(config));
+    fs.writeFileSync(stateFile, JSON.stringify(state));
+    installAgentComponents(f.options('opencode'));
+    const updated = parse(fs.readFileSync(file, 'utf8'));
+    expect(updated.mcp.contextengine).toBeUndefined();
+    expect(updated.mcp.servers.contextengine).toMatchObject({ ...old, protocol: 'legacy', codemode: false });
+    expect(updated.mcp.servers.other.command).toEqual(['other']);
+    expect(doctorAgentComponents(f.options('opencode')).ok).toBe(true);
+    uninstallAgentComponents(f.options('opencode'));
+    expect(parse(fs.readFileSync(file, 'utf8')).mcp.servers.contextengine).toBeUndefined();
+  } finally { fs.rmSync(f.root, { recursive: true, force: true }); }
 });
 
 function fixture() {

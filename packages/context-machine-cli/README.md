@@ -19,6 +19,8 @@ Start a new agent session in the configured project and type `contextualize` or 
 
 Open a project and say `contextualize` or `continue`. Global hooks identify the project from its Git remote or local repository identity and retrieve saved tasks across sessions and agents. With no saved task, the agent checks shared notes and asks what to continue. The agent records concise checkpoints at milestones. Personal checkpoints are stored in `~/.context-machine-memory`; ContextEngine notes use `~/.contextengine` by default. The CLI runtime is installed in `~/.context-machine-cli` so hooks remain available after npm cache cleanup. An agent may send retrieved context to its model provider. Memory stays on this machine.
 
+OpenCode also recognizes `context resume`. Its background helper checks shared notes through ContextEngine MCP and uses the local CLI for private task checkpoints. If MCP is unavailable, the helper can read shared notes through the CLI. Restart OpenCode after setup so it loads the updated plugin and MCP configuration.
+
 Existing project installations can be removed with `npx --yes @mhrj/context-machine uninstall --client codex --project` from that project. Repeat for each previously configured client to avoid duplicate hooks. Stored tasks are retained.
 
 The installer uses the `@mhrj/contextengine-mcp` and `@mhrj/team-project-memory-skill` packages. They remain available separately if you only want the MCP server or skills.

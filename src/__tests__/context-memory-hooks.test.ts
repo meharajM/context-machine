@@ -12,7 +12,7 @@ describe('ContextMemory resume hooks', () => {
   it('recognizes explicit resume requests with follow-up instructions', () => {
     for (const prompt of ['Continue where I left off. Summarize unverified changes.',
       'Continue the previous task.', 'Resume the previous work.', 'Pick up where we left off.',
-      'contextualize', 'Contextualize this project. Show the next action.']) {
+      'contextualize', 'Contextualize this project. Show the next action.', 'context resume\ncontext resume']) {
       expect(isResumePrompt(prompt)).toBe(true);
     }
     for (const prompt of ['Continue writing a poem', 'Resume formatting the file', 'Explain how to continue', 'Contextualize this paragraph']) {

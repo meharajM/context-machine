@@ -157,7 +157,7 @@ async function smokePackedCli(cwd: string, tmpDir: string) {
   assert.deepEqual(JSON.parse(run(launcher, setup)), { memory: [], bundled: [] });
   const config = path.join(repo, 'opencode.jsonc');
   assert.match(await fs.readFile(config, 'utf8'), /@mhrj\/contextengine-mcp@0\.1\.5/);
-  const command = JSON.parse(await fs.readFile(config, 'utf8')).mcp.contextengine.command as string[];
+  const command = JSON.parse(await fs.readFile(config, 'utf8')).mcp.servers.contextengine.command as string[];
   const configuredMcp = new RawMcpClient({ command: command[0], args: [...command.slice(1), '--root', path.join(root, 'mcp-memory')],
     cwd: repo, env: { ...env, npm_config_offline: 'true' }, stderr: 'pipe', shell: process.platform === 'win32' });
   try {

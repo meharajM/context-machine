@@ -10,7 +10,8 @@ const scope = '__CONTEXT_MEMORY_SCOPE__';
 const timeoutMs = 1500;
 const digest = text => createHash('sha256').update(text).digest('hex');
 const isNewTask = text => /^(?:new task\b|start (?:a )?new task\b|switch to (?:a )?new task\b)/i.test(text.trim());
-const isResume = text => /^contextualize(?: (?:this|the|my|our) project)?(?:[.!](?:\s|$)|\s*$)/i.test(text.trim()) || /^(?:continue(?: where (?:i|we) left off| (?:the|my|our|this) (?:previous |last |same )?(?:task|work|project))?|resume(?: (?:my |the |our |this )?(?:previous |last |same )?(?:task|work|project))?|pick up where (?:i|we) left off)(?:[.!](?:\s|$)|\s*$)/i.test(text.trim());
+const isBareResume = text => text.trim().split(/\s*\r?\n\s*/).every(line => /^(?:context resume|contextualize(?: (?:this|the|my|our) project)?|continue|resume)[.!]?$/i.test(line));
+const isResume = text => text.trim().split(/\s*\r?\n\s*/).every(line => /^context resume[.!]?$/i.test(line)) || /^contextualize(?: (?:this|the|my|our) project)?(?:[.!](?:\s|$)|\s*$)/i.test(text.trim()) || /^(?:continue(?: where (?:i|we) left off| (?:the|my|our|this) (?:previous |last |same )?(?:task|work|project))?|resume(?: (?:my |the |our |this )?(?:previous |last |same )?(?:task|work|project))?|pick up where (?:i|we) left off)(?:[.!](?:\s|$)|\s*$)/i.test(text.trim());
 
 async function loadRedactor() {
   try {
@@ -31,6 +32,9 @@ export default {
     const seen = new Map();
     const resets = new Map();
     const roots = new Map();
+    const started = new Set();
+    const emptyResumes = new Set();
+    const bareResumes = new Set();
     const directory = ctx.location.directory;
     const run = (args, input) => new Promise(resolve => {
       const child = execFile(node, [cli, ...args], {
@@ -91,6 +95,9 @@ export default {
     };
     const resume = async (session, prompt, messageID) => {
       if (typeof prompt !== 'string') return;
+      emptyResumes.delete(session);
+      if (isBareResume(prompt)) bareResumes.add(session);
+      else bareResumes.delete(session);
       const prior = seen.get(session);
       const hash = digest(prompt);
       const newTask = isNewTask(prompt);
@@ -131,6 +138,11 @@ export default {
     });
     await ctx.session.hook('context', async event => {
       if (event.agent === 'context-machine-memory' || !await isRoot(event.sessionID)) return;
+      if (!started.has(event.sessionID)) {
+        const output = await hook('SessionStart', payload('SessionStart', event.sessionID, {}));
+        try { if (JSON.parse(output)?.enrolled === true) started.add(event.sessionID); } catch { /* Workspace unavailable. */ }
+        if (started.size > 256) started.delete(started.values().next().value);
+      }
       // Initial CLI prompts can be admitted before the project plugin activates.
       const user = event.messages?.findLast(message => message.role === 'user');
       const text = typeof user?.content === 'string' ? user.content :
@@ -146,14 +158,22 @@ export default {
       if (resets.has(event.sessionID) || seen.get(event.sessionID) !== intent) return;
       if (guidance?.startsWith('Project memory, stored guidance.') && !event.system.some(item => item.text === guidance))
         event.system.push({ type: 'text', text: guidance });
+      if (typeof text === 'string' && isResume(text)) {
+        // Keep memory lookups in the helper during a resume request.
+        if (event.tools && text.trim().split(/\s*\r?\n\s*/).every(line => /^(?:context resume|contextualize(?: (?:this|the|my|our) project)?)[.!]?$/i.test(line))) {
+          delete event.tools.skill;
+          for (const name of Object.keys(event.tools)) if (name.startsWith('contextengine_')) delete event.tools[name];
+        }
+        event.system.push({ type: 'text', text: 'Use the injected Context Machine brief for private task state. The Context Machine Memory subagent handles shared notes through MCP and all memory commands. Do not run memory scripts, load memory skills, inspect databases, or repeat its lookups in the main session. Continue project work from the brief when available.' });
+      }
       if (!children.has(event.sessionID)) {
         const state = { session: event.sessionID, id: undefined, status: 'pending', paths: new Set(), idle: false };
         children.set(event.sessionID, state);
         if (children.size > 256) children.delete(children.keys().next().value);
-        // Queue the helper without delaying the main agent's provider request.
-        void (async () => {
+        // Admit the helper before a short CLI turn can exit, with a bound on startup delay.
+        const launch = (async () => {
           try {
-            if (await run(['list', '--client', 'opencode', '--session', event.sessionID]) === null) {
+            if (!started.has(event.sessionID)) {
               state.status = 'disabled';
               return;
             }
@@ -168,16 +188,16 @@ export default {
               return;
             }
             const instruction = typeof text === 'string' && isResume(text)
-              ? 'Resume the task explicitly requested by the parent.'
+              ? 'Resume the requested task. Call ContextEngine read_context for the repository project name when the MCP tool is available. Use engine read through the CLI only if MCP is unavailable. Use the local CLI for private task state. Return relevant shared notes and the task brief to the parent. Stop after the lookup if no context exists.'
               : 'Look up only the existing parent binding with bound. Start a new task only when the parent supplies a concise goal.';
             if (children.get(event.sessionID) !== state) {
               void ctx.session.interrupt({ sessionID: child.id }).catch(() => {});
               return;
             }
             await ctx.session.prompt({ sessionID: child.id, text:
-              'Use the context-machine-memory skill. Parent session ID: ' + event.sessionID + '. ' + instruction +
-              ' Save a concise checkpoint when the parent supplies a milestone. ' +
-              'Return the task ID and revision. Do not inspect unrelated files.' });
+              'Use the context-machine-memory skill. Pass --client opencode --session ' + event.sessionID + ' on memory commands. ' + instruction +
+              ' Save a concise checkpoint when the parent supplies a goal or milestone. ' +
+              'Return the task ID and revision, and any requested brief. Do not inspect unrelated files.' });
             if (children.get(event.sessionID) !== state) {
               void ctx.session.interrupt({ sessionID: child.id }).catch(() => {});
               return;
@@ -186,6 +206,9 @@ export default {
             if (state.idle) await flush(state);
           } catch { state.status = 'failed'; }
         })();
+        let timer;
+        await Promise.race([launch, new Promise(resolve => { timer = setTimeout(resolve, 250); })]);
+        clearTimeout(timer);
       }
       const state = children.get(event.sessionID);
       const helper = state?.id;
@@ -195,7 +218,7 @@ export default {
         event.system.push({ type: 'text', text: 'A Context Machine Memory helper is being prepared when permitted. Continue without waiting or launching another helper.' });
       } else if (helperRef && state.status === 'ready' && state.notified !== 'ready') {
         state.notified = 'ready';
-        event.system.push({ type: 'text', text: 'Context Machine Memory has a background helper. Continue without waiting or running Context Machine Memory commands. Send concise decisions, verified checks and next actions at meaningful milestones using the subagent tool with sessionID ' + helperRef + '.' });
+        event.system.push({ type: 'text', text: 'Context Machine Memory has a background helper. Continue without waiting or running Context Machine Memory commands. Send the concise task goal, then decisions, verified checks and next actions at meaningful milestones using the subagent tool with sessionID ' + helperRef + '.' });
       } else if (state?.status === 'failed' && state.notified !== 'failed') {
         state.notified = 'failed';
         event.system.push({ type: 'text', text: 'The Context Machine Memory helper could not start. Continue the task. If the user explicitly requests a save, use the context-machine-memory skill manually.' });
@@ -203,7 +226,13 @@ export default {
       const brief = pending.get(event.sessionID);
       if (brief) {
         pending.delete(event.sessionID);
-        event.system.push({ type: 'text', text: brief });
+        if (brief.startsWith('No saved Context Machine task') && bareResumes.has(event.sessionID)) emptyResumes.add(event.sessionID);
+        event.system.push({ type: 'text', text: brief.startsWith('No saved Context Machine task')
+          ? 'No private task was found. The background helper is checking shared project notes. Ask what to continue if it finds none.' : brief });
+      }
+      if (emptyResumes.has(event.sessionID) && event.tools) {
+        for (const name of Object.keys(event.tools)) delete event.tools[name];
+        if (emptyResumes.size > 256) emptyResumes.delete(emptyResumes.values().next().value);
       }
     });
     const flush = async state => {

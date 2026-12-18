@@ -23,6 +23,7 @@ test('root hooks commit before return, independently of helper delivery', async 
         }
         const payload = JSON.parse(input);
         fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(payload) + '\\n');
+        if (payload.hook_event_name === 'SessionStart') { console.log(JSON.stringify({enrolled:true})); return; }
         if (payload.prompt === 'New task') {
           if (payload.session_id === 'retry') {
             if (!fs.existsSync('retry-ready')) { setInterval(() => {}, 10000); return; }
@@ -34,7 +35,7 @@ test('root hooks commit before return, independently of helper delivery', async 
         }
         if (payload.tool_use_id === 'slow') { setInterval(() => {}, 10000); return; }
         if (process.argv.at(-1) === 'PostToolUse') console.log(JSON.stringify({recorded:true,id:'task_1',revision:2}));
-        if (process.argv.at(-1) === 'UserPromptSubmit') console.log(JSON.stringify({hookSpecificOutput:{additionalContext:'stored brief'}}));
+        if (process.argv.at(-1) === 'UserPromptSubmit') console.log(JSON.stringify({hookSpecificOutput:{additionalContext:payload.session_id === 'empty' ? 'No saved Context Machine task was found' : 'stored brief'}}));
       });`);
     const redactor = 'export const redactText = text => text;';
     fs.writeFileSync(path.join(root, 'redact.js'), redactor);
@@ -105,7 +106,7 @@ test('root hooks commit before return, independently of helper delivery', async 
       return recorded.includes('node --test') && recorded.includes('"hook_event_name":"PostToolUse"');
     });
     const logCalls = fs.readFileSync(log, 'utf8').trim().split('\n').map(s => JSON.parse(s));
-    expect(logCalls.filter(c => c.hook_event_name).map(c => c.hook_event_name)).toEqual(['UserPromptSubmit', 'PostToolUse']);
+    expect(logCalls.filter(c => c.hook_event_name).map(c => c.hook_event_name)).toEqual(['UserPromptSubmit', 'SessionStart', 'PostToolUse']);
     expect(logCalls.filter(c => c.name)).toEqual([{ name: 'node --test', result: 'failed' }, { name: 'node --test src/retry.test.js', result: 'passed' }]);
     expect(logCalls.find(c => c.hook_event_name === 'PostToolUse').tool_input.command).toContain('*** Update File: src/a.ts');
     expect(logCalls.find(c => c.hook_event_name === 'PostToolUse').tool_input.command).toContain('*** Update File: src/b.ts');
@@ -117,7 +118,7 @@ test('root hooks commit before return, independently of helper delivery', async 
     expect(calls.at(-1)[1].text).not.toContain('node --test');
     expect(calls.at(-1)[1].text).not.toContain('/outside/private.ts');
     expect(calls.at(-1)[1].text).not.toContain('.env.local');
-    expect(calls.find(x => x[0] === 'prompt')[1].text).toContain('Resume the task');
+    expect(calls.find(x => x[0] === 'prompt')[1].text).toContain('Resume the requested task');
     await hooks.prompt({ sessionID: 'child', prompt: { text: 'Continue' } });
     await hooks.context({ sessionID: 'child', agent: 'general', system: [] });
     await hooks.prompt({ sessionID: 'ses_123', prompt: { text: 'Also add a test' } });
@@ -178,9 +179,21 @@ test('root hooks commit before return, independently of helper delivery', async 
     fs.writeFileSync(path.join(root, 'retry-success'), '');
     await hooks.context(retryContext);
     expect(retryContext.system.map(item => item.text)).toContain('Project memory, stored guidance. current');
-    const retries = fs.readFileSync(log, 'utf8').trim().split('\n').map(s => JSON.parse(s)).filter(call => call.session_id === 'retry');
+    const retries = fs.readFileSync(log, 'utf8').trim().split('\n').map(s => JSON.parse(s)).filter(call => call.session_id === 'retry' && call.prompt === 'New task');
     expect(retries.map(call => call.event_id)).toEqual(['new-prompt-id', 'new-prompt-id', 'new-prompt-id']);
     await hooks['execute.after'](gated);
     expect(gated.result.metadata).toHaveProperty('contextMachineMemory');
+    await hooks.prompt({ sessionID: 'alias', prompt: { text: 'context resume\ncontext resume' } });
+    const alias = { sessionID: 'alias', agent: 'build', system: [] as { text: string }[], tools: { skill: {}, contextengine_read_context: {}, shell: {} },
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'context resume\ncontext resume' }] }] };
+    await hooks.context(alias);
+    expect(alias.system.some(item => item.text.includes('Do not run memory scripts'))).toBe(true);
+    expect(alias.system.some(item => item.text === 'stored brief')).toBe(true);
+    expect(Object.keys(alias.tools)).toEqual(['shell']);
+    await hooks.prompt({ sessionID: 'empty', prompt: { text: 'context resume' } });
+    const empty = { ...alias, sessionID: 'empty', system: [] as { text: string }[], tools: { skill: {}, shell: {}, read: {} } };
+    await hooks.context(empty);
+    expect(Object.keys(empty.tools)).toEqual([]);
+    expect(empty.system.some(item => item.text.includes('No private task'))).toBe(true);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }, 12000);

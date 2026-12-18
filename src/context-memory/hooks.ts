@@ -56,6 +56,7 @@ function consumePending(file: string, scope: Scope): string | undefined {
 }
 
 export function isResumePrompt(prompt: string): boolean {
+  if (prompt.trim().split(/\s*\r?\n\s*/).every(line => /^context resume[.!]?$/i.test(line))) return true;
   if (/^contextualize(?: (?:this|the|my|our) project)?(?:[.!](?:\s|$)|\s*$)/i.test(prompt.trim())) return true;
   return /^(?:continue(?: where (?:i|we) left off| (?:the|my|our|this) (?:previous |last |same )?(?:task|work|project))?|resume(?: (?:my |the |our |this )?(?:previous |last |same )?(?:task|work|project))?|pick up where (?:i|we) left off)(?:[.!](?:\s|$)|\s*$)/i.test(prompt.trim());
 }
@@ -81,7 +82,7 @@ export function handleHook(client: string, event: string, input: unknown, home: 
   };
   event = aliases[event] ?? event;
   if (!hook || hook.child || hook.event !== event || !validSession(hook.sessionId) || !path.isAbsolute(hook.cwd)) return '';
-  const start = event === 'SessionStart' && client !== 'opencode';
+  const start = event === 'SessionStart';
   const resume = event === 'UserPromptSubmit' && client !== 'copilot' && isResumePrompt(hook.prompt || '');
   const copilotResume = start && client === 'copilot' && (isResumePrompt(hook.prompt || '') || isCopilotResumeStart(input));
   const newTask = (event === 'UserPromptSubmit' || (start && client === 'copilot')) &&
@@ -98,6 +99,7 @@ export function handleHook(client: string, event: string, input: unknown, home: 
   const workspace = inspectWorkspace(hook.cwd, [], home);
   if (global) enrollWorkspace(workspace.root, home);
   assertEnrolled(workspace, home);
+  if (start && client === 'opencode') return JSON.stringify({ enrolled: true });
   const scope = { repoId: workspace.repoId, repoName: workspace.repoName, worktreeId: workspace.worktreeId, worktreeName: workspace.worktreeName,
     branch: workspace.branch === '(detached)' ? '(detached):' + workspace.head : workspace.branch };
   let directive = '';

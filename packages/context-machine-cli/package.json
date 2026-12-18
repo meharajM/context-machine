@@ -1,6 +1,6 @@
 {
   "name": "@mhrj/context-machine",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "Local project memory for AI coding agents. Save a task in Codex and resume in OpenCode across Git branches and worktrees.",
   "type": "module",
   "bin": {
