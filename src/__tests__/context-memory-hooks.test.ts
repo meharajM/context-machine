@@ -30,6 +30,7 @@ describe('ContextMemory resume hooks', () => {
       for (const client of ['codex', 'claude', 'copilot']) {
         const output = handleHook(client, 'SessionStart', payload, home);
         expect(output).toContain('context-machine-memory subagent');
+        expect(output).toContain('ContextEngine MCP first');
         expect(output).toContain('Parent client: ' + client);
         expect(output).toContain('Parent session: parent-1');
         expect(handleHook(client, 'SessionStart', { ...payload, session_id: 'bad; command' }, home)).toBe('');
@@ -72,6 +73,7 @@ describe('ContextMemory resume hooks', () => {
       for (const client of ['codex', 'claude']) {
         const output = handleHook(client, 'UserPromptSubmit', payload, home);
         expect(JSON.parse(output).hookSpecificOutput.additionalContext).toContain('file.ts');
+        expect(JSON.parse(output).hookSpecificOutput.additionalContext).toContain('context-machine-memory subagent');
         expect(JSON.parse(output).hookSpecificOutput.additionalContext).toContain('Finish retry handling');
         const contextualized = handleHook(client, 'UserPromptSubmit', { ...payload, prompt: 'contextualize' }, home);
         expect(JSON.parse(contextualized).hookSpecificOutput.additionalContext).toContain('Finish retry handling');

@@ -30,6 +30,8 @@ Press Enter to configure detected agents, or select numbers. Review and trust th
 
 This one command installs the three parts together for each selected agent: personal checkpoint hooks, the ContextEngine MCP server configuration, and the team memory skills. Personal checkpoints remain in `~/.context-machine-memory`; ContextEngine project notes use their separate `~/.contextengine` store by default. Skills provide workflows and do not publish either store automatically.
 
+On resume, the hooks give the agent a short task brief and request delegation to the `context-machine-memory` helper. The helper uses ContextEngine MCP for shared notes and the CLI for private checkpoints. If MCP is unavailable, it can read shared notes through the CLI. Delegation depends on the host exposing subagents and the model choosing to invoke one. Restart the agent after setup and trust the hooks when prompted.
+
 The CLI is published on [npm](https://www.npmjs.com/package/@mhrj/context-machine). The [MCP server](https://www.npmjs.com/package/@mhrj/contextengine-mcp) and [team skills](https://www.npmjs.com/package/@mhrj/team-project-memory-skill) remain separately usable. For development, see [contributing](CONTRIBUTING.md).
 
 ### Try a handoff

@@ -36,6 +36,8 @@ describe('context-memory setup', () => {
       expect(definition).toContain(client === 'codex' ? 'developer_instructions' : 'background: true');
       expect(definition).toContain('--client and --session');
       expect(definition).toContain('Never substitute the subagent session ID');
+      expect(definition).toContain('read_context');
+      if (client === 'claude') expect(definition).toContain('mcp__contextengine__read_context');
       expect(doctorContextMemory(options).ok).toBe(true);
       expect(setupContextMemory(options)).toEqual([]);
       uninstallContextMemory(options);

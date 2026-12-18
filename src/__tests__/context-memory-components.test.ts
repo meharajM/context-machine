@@ -93,11 +93,45 @@ it('shares the Claude and Copilot MCP entry and keeps it until last client unins
     installAgentComponents(f.options('copilot'));
     const configFile = path.join(f.root, '.mcp.json');
     const config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
-    expect(config.mcpServers.contextengine).toEqual({ type: 'stdio', command: 'npx', args: ['-y', '@mhrj/contextengine-mcp@0.1.5'] });
+    expect(config.mcpServers.contextengine).toEqual({ type: 'stdio', command: 'npx', args: ['-y', '@mhrj/contextengine-mcp@0.1.5'], tools: ['*'] });
     uninstallAgentComponents(f.options('claude'));
     expect(JSON.parse(fs.readFileSync(configFile, 'utf8')).mcpServers.contextengine).toBeDefined();
     uninstallAgentComponents(f.options('copilot'));
     expect(fs.existsSync(configFile)).toBe(false);
+  } finally { fs.rmSync(f.root, { recursive: true, force: true }); }
+});
+
+it('adds Copilot tool access only to an unchanged owned entry', () => {
+  const f = fixture();
+  try {
+    const options = f.options('copilot');
+    installAgentComponents(options);
+    const file = path.join(f.root, '.mcp.json');
+    const stateFile = path.join(f.root, '.context-machine-components-install.json');
+    const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    delete config.mcpServers.contextengine.tools;
+    const digest = createHash('sha256').update(JSON.stringify(config.mcpServers.contextengine)).digest('hex');
+    state.mcp['.mcp.json'].entryHash = digest;
+    fs.writeFileSync(file, JSON.stringify(config));
+    fs.writeFileSync(stateFile, JSON.stringify(state));
+    installAgentComponents(options);
+    expect(JSON.parse(fs.readFileSync(file, 'utf8')).mcpServers.contextengine.tools).toEqual(['*']);
+    expect(installAgentComponents(options)).toEqual([]);
+  } finally { fs.rmSync(f.root, { recursive: true, force: true }); }
+});
+
+it('reports a user configured Copilot server that omits the required tools', () => {
+  const f = fixture();
+  try {
+    const file = path.join(f.root, '.mcp.json');
+    const original = JSON.stringify({ mcpServers: { contextengine: {
+      type: 'stdio', command: 'npx', args: ['-y', '@mhrj/contextengine-mcp@0.1.5'], tools: ['other'],
+    } } });
+    fs.writeFileSync(file, original);
+    expect(() => installAgentComponents(f.options('copilot'))).toThrow('does not enable the required tools');
+    expect(doctorAgentComponents(f.options('copilot')).ok).toBe(false);
+    expect(fs.readFileSync(file, 'utf8')).toBe(original);
   } finally { fs.rmSync(f.root, { recursive: true, force: true }); }
 });
 

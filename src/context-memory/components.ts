@@ -168,7 +168,7 @@ function entryPath(client: ComponentClient, vscode = false, config: JsonObject =
 function entryFor(client: ComponentClient, packageName = mcpPackage): JsonObject {
   return client === 'opencode'
     ? { type: 'local', command: packageName === mcpPackage ? mcpCommand : ['npx', '-y', packageName] }
-    : { type: 'stdio', command: 'npx', args: ['-y', packageName] };
+    : { type: 'stdio', command: 'npx', args: ['-y', packageName], ...(client === 'copilot' ? { tools: ['*'] } : {}) };
 }
 
 function at(value: unknown, keys: string[]): unknown {
@@ -183,6 +183,12 @@ function equivalent(client: ComponentClient, value: unknown): boolean {
   return expected.type === value.type && (client === 'opencode'
     ? JSON.stringify(value.command) === JSON.stringify(expected.command)
     : value.command === expected.command && JSON.stringify(value.args) === JSON.stringify(expected.args));
+}
+
+function copilotToolsAvailable(value: unknown): boolean {
+  if (!object(value) || !Array.isArray(value.tools)) return false;
+  const tools = value.tools;
+  return tools.includes('*') || ['read_context', 'search_context_topics'].every(tool => tools.includes(tool));
 }
 
 function updateJson(source: string, client: ComponentClient, value: JsonObject | undefined, vscode = false): string {
@@ -296,7 +302,7 @@ export function installAgentComponents(options: ComponentOptions): string[] {
   const source = readFile(file) ?? (options.client === 'codex' ? '' : '{}\n');
   const config = options.client === 'codex' ? {} : parseJsonConfig(source, options.client !== 'opencode' && !options.vscode);
   const pathKeys = entryPath(options.client, options.vscode, config);
-  const desiredEntry = options.client === 'opencode' && pathKeys.length === 3
+  const desiredEntry = options.vscode ? { type: 'stdio', command: 'npx', args: ['-y', mcpPackage] } : options.client === 'opencode' && pathKeys.length === 3
     ? { ...entryFor(options.client), protocol: 'legacy', codemode: false } : entryFor(options.client);
   let content = source;
   let owned = state.mcp[relative]?.owned ?? false;
@@ -318,14 +324,22 @@ export function installAgentComponents(options: ComponentOptions): string[] {
     } else {
       const current = at(config, pathKeys);
       const unchangedOwned = current !== undefined && record?.owned && hash(JSON.stringify(current)) === record.entryHash;
-      const oldPackage = [legacyMcpPackage, previousMcpPackage].some(pkg => options.client === 'opencode' && object(current)
-        ? current.type === 'local' && JSON.stringify(current.command) === JSON.stringify(entryFor(options.client, pkg).command)
-        : JSON.stringify(current) === JSON.stringify(entryFor(options.client, pkg)));
-      if (unchangedOwned && (oldPackage || (options.client === 'opencode' && pathKeys.length === 3 && equivalent('opencode', current) && JSON.stringify(current) !== JSON.stringify(desiredEntry)))) {
+      const oldPackage = [legacyMcpPackage, previousMcpPackage].some(pkg => {
+        const expected = entryFor(options.client, pkg);
+        if (!object(current) || current.type !== expected.type) return false;
+        return JSON.stringify(current.command) === JSON.stringify(expected.command) &&
+          JSON.stringify(current.args) === JSON.stringify(expected.args);
+      });
+      const needsCopilotTools = options.client === 'copilot' && !options.vscode && object(current) && current.tools === undefined;
+      const needsOpenCodeUpdate = options.client === 'opencode' && pathKeys.length === 3 && equivalent('opencode', current) &&
+        JSON.stringify(current) !== JSON.stringify(desiredEntry);
+      if (unchangedOwned && (oldPackage || needsCopilotTools || needsOpenCodeUpdate)) {
         content = updateJson(source, options.client, desiredEntry, options.vscode);
         owned = true;
       } else if (current !== undefined) {
         if (!equivalent(options.client, current)) throw new Error('A different contextengine MCP server is already configured in ' + relative);
+        if (options.client === 'copilot' && !options.vscode && !copilotToolsAvailable(current))
+          throw new Error('Existing Copilot contextengine entry does not enable the required tools; review it first');
         if (record?.owned && !unchangedOwned) throw new Error('Context Machine MCP config changed; preserve and review it first');
         owned = record?.owned ?? false;
       } else {
@@ -431,6 +445,8 @@ export function doctorAgentComponents(options: ComponentOptions): { ok: boolean;
       if (codexBlock(source) !== expectedCodexBlock() && !sameCodexServer(source)) issues.push('Missing or changed Codex MCP server');
     } else if (!equivalent(options.client, at(parseJsonConfig(source, options.client !== 'opencode' && !options.vscode), entryPath(options.client, options.vscode, parseJsonConfig(source, false))))) {
       issues.push('Missing or changed ContextEngine MCP server');
+    } else if (options.client === 'copilot' && !options.vscode && !copilotToolsAvailable(at(parseJsonConfig(source, true), ['mcpServers', 'contextengine']))) {
+      issues.push('Copilot ContextEngine tools are not enabled');
     }
     return { ok: issues.length === 0, issues };
   } catch (error) {

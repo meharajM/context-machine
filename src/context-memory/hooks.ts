@@ -102,9 +102,16 @@ export function handleHook(client: string, event: string, input: unknown, home: 
   if (start && client === 'opencode') return JSON.stringify({ enrolled: true });
   const scope = { repoId: workspace.repoId, repoName: workspace.repoName, worktreeId: workspace.worktreeId, worktreeName: workspace.worktreeName,
     branch: workspace.branch === '(detached)' ? '(detached):' + workspace.head : workspace.branch };
+  const delegation = 'Delegate Context Machine retrieval and checkpoints to the context-machine-memory subagent when available. ' +
+    'Start it in the background when supported and reuse it for milestones. Supply --client ' + client + ' --session ' + hook.sessionId + '. ' +
+    'Parent client: ' + client + '. Parent session: ' + hook.sessionId + '. ' +
+    'Ask it to read shared notes through ContextEngine MCP first and use the CLI for private tasks or when MCP is unavailable. ' +
+    'Use its short brief to continue. Avoid searching scripts or databases for memory.';
   let directive = '';
   if (start) {
-    directive = 'When the user says contextualize or continue, use the context-machine-memory and contextengine skills to retrieve relevant project context. Prefer available MCP tools and resources, and use the CLI fallback described in the skill when unavailable. At session start, launch the context-machine-memory subagent in background when supported, before running any Context Machine Memory commands. Delegate Context Machine Memory skill and checkpoint tool calls to it. Send concise goals, decisions, checks and next actions at milestones. Do not copy transcripts or secrets. Continue the main task without waiting for receipts. Include these exact CLI arguments in the subagent prompt --client ' + client + ' --session ' + hook.sessionId + '. Never inspect environment variables for session identity. Parent client: ' + client + '. Parent session: ' + hook.sessionId + '.';
+    directive = delegation + ' When the user asks to continue or contextualize, request a brief from that helper. ' +
+      'Send concise goals, decisions, checks and next actions at milestones. Never copy transcripts or secrets. ' +
+      'If delegation is unavailable, follow the context-machine-memory and contextengine skills directly.';
   }
   const source = { client, sessionId: hook.sessionId };
   const store = new ContextMemoryStore(home);
@@ -159,7 +166,7 @@ export function handleHook(client: string, event: string, input: unknown, home: 
     }
     if (!selection.task && !selection.choices) {
       const context = directive || (resume || promptResume ?
-        'No saved Context Machine task was found for this project. Use the contextengine skill to check relevant shared notes through MCP or the CLI fallback. If no relevant notes exist, ask the user what they want to continue. Earlier sessions are available only if their context was saved.' : '');
+        delegation + ' No saved private task was found. Check shared notes through the helper. If no relevant notes exist, ask the user what they want to continue.' : '');
       return (client === 'copilot' ? formatCopilotHook : client === 'codex' ? formatCodexHook : formatClaudeHook)(event, context);
     }
     let brief: string;
@@ -171,7 +178,7 @@ export function handleHook(client: string, event: string, input: unknown, home: 
     }
     if (copilotResume && hook.prompt) markPending(pending, scope, 'delivered:' + promptDigest(hook.prompt));
     return (client === 'copilot' ? formatCopilotHook : client === 'codex' ? formatCodexHook : formatClaudeHook)(
-      event, directive ? directive + '\n\n' + brief : (resume || promptResume ?
-        'Use the contextengine skill to check relevant shared notes through MCP or the CLI fallback.\n\n' : '') + brief);
+      event, directive ? directive + '\n\n' + brief : (resume || promptResume || deliverPending ?
+        delegation + '\n\n' : '') + brief);
   } finally { store.close(); }
 }
