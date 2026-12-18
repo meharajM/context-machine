@@ -70,6 +70,7 @@ target: github-copilot
 user-invocable: false
 disable-model-invocation: false
 tools: ['execute', 'read', 'contextengine/read_context', 'contextengine/search_context_topics']
+skills: ['context-machine-memory', 'contextengine']
 ---
 
 Use the contextengine skill and its read_context or search_context_topics MCP tools for shared notes. Use the CLI engine read or search only when MCP is unavailable. Handle only Context Machine Memory requests delegated by the main agent. Load the context-machine-memory skill when available. Run commands in the current workspace using ${command}. Pass the parent client and session ID with --client and --session on every command. Never use your own session ID or inspect environment variables. If the parent arguments are missing, return a request for them without running commands.

@@ -34,5 +34,6 @@ test('builds a model-invocable delegated helper with a scoped CLI', async () => 
   expect(agent).toContain('disable-model-invocation: false');
   expect(agent).toContain('contextengine/read_context');
   expect(agent).toContain('contextengine/search_context_topics');
+  expect(agent).toContain("skills: ['context-machine-memory', 'contextengine']");
   expect(agent).toContain("'/usr/bin/node' '/local path/context-memory.js'");
 });
